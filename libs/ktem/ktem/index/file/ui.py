@@ -266,6 +266,41 @@ def _effective_search_team_ids(actor, team_filter="", global_team_ids=None) -> s
     return actor_team_ids.union(visible_global_team_ids) or None
 
 
+def _file_list_visible_global_team_ids(actor, team_filter="", global_team_ids=None) -> set[str]:
+    """Global teams visible in the Dateien tab for this request.
+
+    Global-team files are shown by default only when the user is directly assigned
+    to that global team. Other global teams become visible only when explicitly
+    selected in the Dateien team filter.
+    """
+    all_global_team_ids = {team_id for team_id in (global_team_ids or []) if str(team_id).strip()}
+    normalized_team_filter = str(team_filter or "").strip()
+    if normalized_team_filter in all_global_team_ids:
+        return {normalized_team_filter}
+    if actor is None:
+        return set()
+    if getattr(actor, "is_admin", False):
+        return all_global_team_ids
+    return set(actor.team_ids).intersection(all_global_team_ids)
+
+
+def _file_list_team_filter_choices(actor, teams, global_team_ids=None) -> list[tuple[str, str]]:
+    choices = [("Meine Teams", "")]
+    if actor is None:
+        return choices
+
+    team_map = {team.id: team.name for team in teams}
+    if getattr(actor, "is_admin", False):
+        team_ids = [team.id for team in teams]
+    else:
+        team_ids = list(dict.fromkeys(list(actor.team_ids) + list(global_team_ids or [])))
+
+    for team_id in team_ids:
+        if team_id in team_map:
+            choices.append((team_map[team_id], team_id))
+    return choices
+
+
 def _source_matches_search_team(
     source,
     actor,
@@ -823,6 +858,15 @@ class FileIndexPage(BasePage):
                 allow_custom_value=False,
                 scale=1,
             )
+            self.file_team_filter = gr.Dropdown(
+                label="Team",
+                choices=[],
+                value="",
+                filterable=True,
+                allow_custom_value=False,
+                visible=self._app.f_user_management,
+                scale=1,
+            )
         self.file_list_state = gr.State(value=None)
         self.file_list = gr.DataFrame(
             headers=[
@@ -1073,8 +1117,8 @@ class FileIndexPage(BasePage):
                 name="onSignIn",
                 definition={
                     "fn": self.list_file,
-                    "inputs": [self._app.user_id, self.group_filter],
-                    "outputs": [self.file_list_state, self.file_list, self.file_stats, self.group_filter],
+                    "inputs": [self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+                    "outputs": [self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
                     "show_progress": "hidden",
                 },
             )
@@ -1109,8 +1153,8 @@ class FileIndexPage(BasePage):
                 name="onSignOut",
                 definition={
                     "fn": self.list_file,
-                    "inputs": [self._app.user_id, self.group_filter],
-                    "outputs": [self.file_list_state, self.file_list, self.file_stats, self.group_filter],
+                    "inputs": [self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+                    "outputs": [self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
                     "show_progress": "hidden",
                 },
             )
@@ -1496,8 +1540,8 @@ class FileIndexPage(BasePage):
                         )
                         .then(
                             fn=self.list_file,
-                            inputs=[self._app.user_id, self.filter, self.group_filter],
-                            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+                            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+                            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
                             concurrency_limit=20,
                         )
                         .then(
@@ -1553,8 +1597,8 @@ class FileIndexPage(BasePage):
                 if not KH_DEMO_MODE:
                     quickURLUploadedEvent = quickURLUploadedEvent.then(
                         fn=self.list_file,
-                        inputs=[self._app.user_id, self.filter, self.group_filter],
-                        outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+                        inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+                        outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
                         concurrency_limit=20,
                     )
 
@@ -1589,8 +1633,8 @@ class FileIndexPage(BasePage):
             )
             .then(
                 fn=self.list_file,
-                inputs=[self._app.user_id, self.filter, self.group_filter],
-                outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+                inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+                outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
             )
             .then(
                 fn=self.file_selected,
@@ -1681,8 +1725,8 @@ class FileIndexPage(BasePage):
             show_progress="hidden",
         ).then(
             fn=self.list_file,
-            inputs=[self._app.user_id, self.filter, self.group_filter],
-            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
         ).then(
             lambda: [
                 gr.update(visible=True),
@@ -1738,8 +1782,8 @@ class FileIndexPage(BasePage):
 
         uploadedEvent = onUploaded.then(
             fn=self.list_file,
-            inputs=[self._app.user_id, self.filter, self.group_filter],
-            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
             concurrency_limit=20,
         )
         for event in self._app.get_event(f"onFileIndex{self._index.id}Changed"):
@@ -1786,8 +1830,8 @@ class FileIndexPage(BasePage):
                 show_progress="hidden",
             ).then(
                 fn=self.list_file,
-                inputs=[self._app.user_id, self.filter, self.group_filter],
-                outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+                inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+                outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
                 show_progress="hidden",
             )
             for event in self._app.get_event(f"onFileIndex{self._index.id}Changed"):
@@ -1827,8 +1871,8 @@ class FileIndexPage(BasePage):
             show_progress="hidden",
         ).then(
             fn=self.list_file,
-            inputs=[self._app.user_id, self.filter, self.group_filter, self.page],
-            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter, self.page],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
             show_progress="hidden",
         )
 
@@ -1838,8 +1882,19 @@ class FileIndexPage(BasePage):
             show_progress="hidden",
         ).then(
             fn=self.list_file,
-            inputs=[self._app.user_id, self.filter, self.group_filter, self.page],
-            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter, self.page],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            show_progress="hidden",
+        )
+
+        self.file_team_filter.change(
+            fn=lambda: 1,
+            outputs=[self.page],
+            show_progress="hidden",
+        ).then(
+            fn=self.list_file,
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter, self.page],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
             show_progress="hidden",
         )
 
@@ -1850,8 +1905,8 @@ class FileIndexPage(BasePage):
             show_progress="hidden",
         ).then(
             fn=self.list_file,
-            inputs=[self._app.user_id, self.filter, self.group_filter, self.page],
-            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter, self.page],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
             show_progress="hidden",
         )
 
@@ -1862,8 +1917,8 @@ class FileIndexPage(BasePage):
             show_progress="hidden",
         ).then(
             fn=self.list_file,
-            inputs=[self._app.user_id, self.filter, self.group_filter, self.page],
-            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter, self.page],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
             show_progress="hidden",
         )
 
@@ -1953,8 +2008,8 @@ class FileIndexPage(BasePage):
 
         self._app.app.load(
             self.list_file,
-            inputs=[self._app.user_id, self.filter, self.group_filter],
-            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
+            inputs=[self._app.user_id, self.filter, self.group_filter, self.file_team_filter],
+            outputs=[self.file_list_state, self.file_list, self.file_stats, self.group_filter, self.file_team_filter, self.page_info, self.btn_prev_page, self.btn_next_page, self.page],
         ).then(
             self.list_group,
             inputs=[self._app.user_id, self.file_list_state],
@@ -2291,7 +2346,7 @@ class FileIndexPage(BasePage):
             num /= 1024.0
         return f"{num:.0f}Yi{suffix}"
 
-    def list_file(self, user_id, name_pattern="", group_filter="", page=1):
+    def list_file(self, user_id, name_pattern="", group_filter="", team_filter="", page=1):
         if user_id is None:
             # not signed in
             return (
@@ -2312,6 +2367,7 @@ class FileIndexPage(BasePage):
                 ),
                 "",
                 gr.update(choices=[], value=""),
+                gr.update(choices=[], value="", visible=self._app.f_user_management),
                 "",
                 gr.update(visible=False),
                 gr.update(visible=False),
@@ -2345,6 +2401,7 @@ class FileIndexPage(BasePage):
                         ),
                         "",
                         gr.update(choices=[], value=""),
+                        gr.update(choices=[], value="", visible=self._app.f_user_management),
                         "",
                         gr.update(visible=False),
                         gr.update(visible=False),
@@ -2370,6 +2427,7 @@ class FileIndexPage(BasePage):
                     ),
                     "",
                     gr.update(choices=[], value=""),
+                    gr.update(choices=[], value="", visible=self._app.f_user_management),
                     "",
                     gr.update(visible=False),
                     gr.update(visible=False),
@@ -2383,11 +2441,24 @@ class FileIndexPage(BasePage):
             if name_pattern:
                 statement = statement.where(Source.name.ilike(f"%{name_pattern}%"))
 
-            visible_global_team_ids = globally_visible_team_ids(session) if actor else set()
+            all_global_team_ids = globally_visible_team_ids(session) if actor else set()
+            team_filter = str(team_filter or "").strip()
+            visible_global_team_ids = _file_list_visible_global_team_ids(
+                actor, team_filter, all_global_team_ids
+            )
             team_ref_map = _team_ref_map(session)
+            teams = list_teams(session) if self._app.f_user_management else []
+            file_team_filter_choices = (
+                _file_list_team_filter_choices(actor, teams, all_global_team_ids)
+                if self._app.f_user_management
+                else []
+            )
+            valid_file_team_ids = {value for _, value in file_team_filter_choices}
+            if team_filter not in valid_file_team_ids:
+                team_filter = ""
             team_map: dict[str, str] = {
                 team.id: team.name
-                for team in list_teams(session)
+                for team in teams
             } if self._app.f_user_management else {}
             visible_sources = []
             group_team_map = _build_group_team_map(session, FileGroup, team_ref_map)
@@ -2454,9 +2525,26 @@ class FileIndexPage(BasePage):
             group_filter = (group_filter or "").strip()
             if group_filter == "-":
                 group_filter = ""
+            if team_filter:
+                selected_team_ids = {team_filter}
+                visible_sources = [
+                    s for s in visible_sources
+                    if selected_team_ids.intersection(
+                        set(_source_team_ids(s, team_ref_map)).union(
+                            group_team_map.get(str(s.id), set())
+                        )
+                    )
+                ]
             filtered_count = total_count
             filtered_size = total_size
             filtered_tokens = total_tokens
+            if team_filter or group_filter:
+                filtered_count = len(visible_sources)
+                filtered_size = sum(getattr(s, "size", 0) or 0 for s in visible_sources)
+                filtered_tokens = sum(
+                    (getattr(s, "note", None) or {}).get("tokens", 0) or 0
+                    for s in visible_sources
+                )
             if group_filter:
                 visible_sources = [
                     s for s in visible_sources
@@ -2471,14 +2559,14 @@ class FileIndexPage(BasePage):
                 )
 
             # --- Pagination ---
-            display_count = filtered_count if group_filter else total_count
+            display_count = filtered_count if (team_filter or group_filter) else total_count
             total_pages = max(1, (display_count + PAGE_SIZE - 1) // PAGE_SIZE)
             page = max(1, min(page, total_pages))
             offset = (page - 1) * PAGE_SIZE
             visible_sources = visible_sources[offset : offset + PAGE_SIZE]
 
             # --- Build stats markdown ---
-            if group_filter:
+            if team_filter or group_filter:
                 stats_parts = [
                     f"**{filtered_count}** von {total_count} Dateien",
                     f"{self.format_size_human_readable(filtered_size)}",
@@ -2486,9 +2574,16 @@ class FileIndexPage(BasePage):
                 ]
                 if newest_date:
                     stats_parts.append(f"neueste: {newest_date}")
+                active_filters = []
+                if team_filter:
+                    active_filters.append(f"Team: &bdquo;{team_map.get(team_filter, team_filter)}&ldquo;")
+                if group_filter:
+                    active_filters.append(f"Gruppe: &bdquo;{group_filter}&ldquo;")
                 stats_parts.append(
-                    f'<br><small>Gruppen-Filter: &bdquo;{group_filter}&ldquo; &mdash; '
-                    f'{total_count} Dateien ({self.format_size_human_readable(total_size)}) insgesamt</small>'
+                    "<br><small>Filter: "
+                    + ", ".join(active_filters)
+                    + " &mdash; "
+                    + f"{total_count} Dateien ({self.format_size_human_readable(total_size)}) insgesamt</small>"
                 )
             else:
                 stats_parts = [
@@ -2565,6 +2660,11 @@ class FileIndexPage(BasePage):
             file_list,
             stats_html,
             gr.update(choices=available_group_names, value=group_filter),
+            gr.update(
+                choices=file_team_filter_choices,
+                value=team_filter,
+                visible=self._app.f_user_management,
+            ),
             page_html,
             prev_visible,
             next_visible,
