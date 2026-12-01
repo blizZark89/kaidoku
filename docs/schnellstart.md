@@ -16,23 +16,18 @@ Die Anwendung läuft lokal und kann ohne Cloud-Abhängigkeit betrieben werden.
 
 ## Schnellstart – Erste Schritte
 
-1. **Anmelden** — mit deinem Benutzernamen und Passwort
-2. **Team wählen** — oben rechts im Chat dein Standardteam einstellen
-3. **Datei hochladen** — im Tab "Dateien" deine erste PDF/Datei hochladen
-4. **Frage stellen** — im Tab "Chat" eine Frage zur Datei eingeben
+### Schnellstart wenn die Datei schon da ist
+
+1. **Datei, Dateigruppe oder Team wählen** — links im Chatfenster die passende Quelle auswählen
+2. **Frage stellen** — im Tab "Chat" eine Frage zur ausgewählten Quelle eingeben
+3. **Antwort lesen** — die KI antwortet mit Quellenangaben und Seitenzahlen
+
+### Schnellstart mit Datei-Upload
+
+1. **Datei hochladen** — unter dem Reiter "Dateien" deine PDF oder Datei hochladen
+2. **Indexierung abwarten** — kurz warten bis die Datei als "fertig" markiert ist
+3. **Datei auswählen** — im Reiter "Chat" links die hochgeladene Datei auswählen
+4. **Frage stellen** — eine Suche oder Frage zur Datei eingeben
 5. **Antwort lesen** — die KI antwortet mit Quellenangaben und Seitenzahlen
-
-Tipp: Nach dem Upload kurz warten bis die Datei als "fertig" markiert ist — dann ist sie durchsuchbar.
-
-<table>
-  <tr>
-    <td valign="top" width="42%">
-      <img src="images/schnellstart.PNG" alt="Schnellstart" />
-    </td>
-    <td valign="top">
-⚠️ **Platzhalter** — bitte durch echten Screenshot ersetzen.
-    </td>
-  </tr>
-</table>
 
 ---
