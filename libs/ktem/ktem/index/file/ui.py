@@ -608,7 +608,17 @@ class FileIndexPage(BasePage):
 
             scope_ids = self._scope_user_ids(session, user_id)
             team_ref_map = _team_ref_map(session)
-            if not _source_visible_to_actor(source, actor, globally_visible_team_ids(session), scope_ids, team_ref_map):
+            group_team_map = _build_group_team_map(
+                session, self._index._resources["FileGroup"], team_ref_map
+            )
+            if not _source_visible_to_actor(
+                source,
+                actor,
+                globally_visible_team_ids(session),
+                scope_ids,
+                team_ref_map,
+                group_team_map,
+            ):
                 return (
                     gr.update(visible=False),
                     gr.update(choices=[], value=[], visible=False),
@@ -652,7 +662,17 @@ class FileIndexPage(BasePage):
 
             scope_ids = self._scope_user_ids(session, user_id)
             team_ref_map = _team_ref_map(session)
-            if not _source_visible_to_actor(source, actor, globally_visible_team_ids(session), scope_ids, team_ref_map):
+            group_team_map = _build_group_team_map(
+                session, self._index._resources["FileGroup"], team_ref_map
+            )
+            if not _source_visible_to_actor(
+                source,
+                actor,
+                globally_visible_team_ids(session),
+                scope_ids,
+                team_ref_map,
+                group_team_map,
+            ):
                 gr.Warning("Keine Berechtigung für diese Datei")
                 return gr.update()
 
@@ -724,10 +744,13 @@ class FileIndexPage(BasePage):
 
         global_team_ids = globally_visible_team_ids(session) if actor else set()
         team_ref_map = _team_ref_map(session)
+        group_team_map = _build_group_team_map(
+            session, self._index._resources["FileGroup"], team_ref_map
+        )
         for row in session.execute(statement).all():
             source = row[0]
             if actor and not _source_visible_to_actor(
-                source, actor, global_team_ids, scope_ids, team_ref_map
+                source, actor, global_team_ids, scope_ids, team_ref_map, group_team_map
             ):
                 continue
             visible_source_ids.add(source.id)
@@ -1242,7 +1265,18 @@ class FileIndexPage(BasePage):
                     return is_zipped_state, gr.DownloadButton(
                         label="Download", value=None
                     )
-                if self._app.f_user_management and not _source_visible_to_actor(source[0], actor, globally_visible_team_ids(session), scope_ids, _team_ref_map(session)):
+                team_ref_map = _team_ref_map(session)
+                group_team_map = _build_group_team_map(
+                    session, self._index._resources["FileGroup"], team_ref_map
+                )
+                if self._app.f_user_management and not _source_visible_to_actor(
+                    source[0],
+                    actor,
+                    globally_visible_team_ids(session),
+                    scope_ids,
+                    team_ref_map,
+                    group_team_map,
+                ):
                     gr.Warning("Keine Berechtigung fÃ¼r diese Datei")
                     return is_zipped_state, gr.DownloadButton(
                         label="Download", value=None
@@ -1291,7 +1325,18 @@ class FileIndexPage(BasePage):
                     return is_zipped_state, gr.DownloadButton(
                         label="Download", value=None
                     )
-                if self._app.f_user_management and not _source_visible_to_actor(source[0], actor, globally_visible_team_ids(session), scope_ids, _team_ref_map(session)):
+                team_ref_map = _team_ref_map(session)
+                group_team_map = _build_group_team_map(
+                    session, self._index._resources["FileGroup"], team_ref_map
+                )
+                if self._app.f_user_management and not _source_visible_to_actor(
+                    source[0],
+                    actor,
+                    globally_visible_team_ids(session),
+                    scope_ids,
+                    team_ref_map,
+                    group_team_map,
+                ):
                     gr.Warning("Keine Berechtigung fÃ¼r diese Datei")
                     return is_zipped_state, gr.DownloadButton(
                         label="Download", value=None
@@ -2345,10 +2390,16 @@ class FileIndexPage(BasePage):
                 for team in list_teams(session)
             } if self._app.f_user_management else {}
             visible_sources = []
+            group_team_map = _build_group_team_map(session, FileGroup, team_ref_map)
             for each in session.execute(statement).all():
                 source = each[0]
                 if self._app.f_user_management and not _source_visible_to_actor(
-                    source, actor, visible_global_team_ids, scope_ids, team_ref_map
+                    source,
+                    actor,
+                    visible_global_team_ids,
+                    scope_ids,
+                    team_ref_map,
+                    group_team_map,
                 ):
                     continue
                 visible_sources.append(source)
@@ -2467,7 +2518,12 @@ class FileIndexPage(BasePage):
             results = []
             for source in visible_sources:
                 group_names = sorted(file_id_to_groups.get(source.id, []))
-                source_team_ids = _source_team_ids(source, team_ref_map)
+                source_team_ids = list(
+                    dict.fromkeys(
+                        _source_team_ids(source, team_ref_map)
+                        + list(group_team_map.get(str(source.id), set()))
+                    )
+                )
                 team_names = [
                     team_map.get(tid, tid) for tid in source_team_ids
                 ] if self._app.f_user_management and team_ref_map else []
