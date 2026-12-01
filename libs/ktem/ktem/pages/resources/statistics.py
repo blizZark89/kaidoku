@@ -48,6 +48,38 @@ def _parse_sources_from_html(html: str) -> list[str]:
     return names
 
 
+def _message_pair(messages, index):
+    if not isinstance(index, int) or index < 0 or index >= len(messages):
+        return "", ""
+    item = messages[index]
+    if isinstance(item, dict):
+        return item.get("content", ""), ""
+    if isinstance(item, (list, tuple)):
+        user_msg = item[0] if len(item) >= 1 else ""
+        bot_msg = item[1] if len(item) >= 2 else ""
+        return user_msg or "", bot_msg or ""
+    return str(item), ""
+
+
+def _like_entry_parts(entry):
+    if isinstance(entry, dict):
+        raw_index = entry.get("index", entry.get("idx", 0))
+        message = entry.get("value", entry.get("message", ""))
+        liked = entry.get("liked", entry.get("like", False))
+    elif isinstance(entry, (list, tuple)) and len(entry) >= 3:
+        raw_index, message, liked = entry[0], entry[1], entry[2]
+    else:
+        return None
+
+    if isinstance(raw_index, (list, tuple)):
+        raw_index = raw_index[0] if raw_index else 0
+    try:
+        index = int(raw_index)
+    except (TypeError, ValueError):
+        index = 0
+    return index, message, bool(liked)
+
+
 class StatisticsPage(BasePage):
 
     def __init__(self, app):
@@ -237,7 +269,11 @@ class StatisticsPage(BasePage):
                 likes = ds.get("likes", [])
                 retrieval_msgs = ds.get("retrieval_messages", [])
 
-                user_msgs = [m[0] for m in messages if m and len(m) >= 1 and m[0]]
+                user_msgs = []
+                for idx in range(len(messages)):
+                    user_msg, _ = _message_pair(messages, idx)
+                    if user_msg:
+                        user_msgs.append(user_msg)
                 q_count = len(user_msgs)
                 total_questions += q_count
 
@@ -265,8 +301,9 @@ class StatisticsPage(BasePage):
                 if likes:
                     feedback_conv_count += 1
                 for entry in likes:
-                    if len(entry) >= 3:
-                        idx, msg, liked = entry[0], entry[1], entry[2]
+                    like_parts = _like_entry_parts(entry)
+                    if like_parts:
+                        idx, msg, liked = like_parts
                         if liked:
                             total_likes += 1
                             user_activity[uid]["likes"] += 1
@@ -274,10 +311,9 @@ class StatisticsPage(BasePage):
                             total_dislikes += 1
                             user_activity[uid]["dislikes"] += 1
                             bot_msg = ""
-                            if idx < len(messages):
-                                pair = messages[idx]
-                                if pair and len(pair) >= 2 and pair[1]:
-                                    bot_msg = str(pair[1])
+                            _, bot_msg_value = _message_pair(messages, idx)
+                            if bot_msg_value:
+                                bot_msg = str(bot_msg_value)
                             sources = []
                             if idx < len(retrieval_msgs) and retrieval_msgs[idx]:
                                 sources = _parse_sources_from_html(str(retrieval_msgs[idx]))
@@ -285,7 +321,7 @@ class StatisticsPage(BasePage):
                             all_negative.append({
                                 "Benutzer": names.get(uid, uid),
                                 "Frage": (str(msg) if msg else "")[:80],
-                                "Antwort": bot_msg[:100] if bot_msg else "-",
+                                "Antwort (Vorschau)": bot_msg[:100] if bot_msg else "-",
                                 "Quellen": ", ".join(filtered_srcs[:3]) if filtered_srcs else "-",
                             })
 
@@ -300,7 +336,7 @@ class StatisticsPage(BasePage):
 
             neg_rows = sorted(all_negative, key=lambda r: r["Benutzer"])[:20]
             neg_df = pd.DataFrame(neg_rows) if neg_rows else _df_empty(
-                ["Benutzer", "Frage", "Antwort", "Quellen"]
+                ["Benutzer", "Frage", "Antwort (Vorschau)", "Quellen"]
             )
 
             filtered_citations = {k: v for k, v in doc_citation_counts.items() if k in existing_sources}
@@ -372,7 +408,7 @@ class StatisticsPage(BasePage):
             gr.update(choices=[], visible=False),
             gr.update(choices=[], visible=False),
             0, 0, 0, 0,
-            pd.DataFrame([{"Benutzer": "-", "Frage": "-", "Antwort": "-", "Quellen": "-"}]),
+            pd.DataFrame([{"Benutzer": "-", "Frage": "-", "Antwort (Vorschau)": "-", "Quellen": "-"}]),
             pd.DataFrame([{"Dokument": "-", "Zitiert in Chats": "-"}]),
             pd.DataFrame([{"Dokument": "-"}]),
             0, 0, 0,
