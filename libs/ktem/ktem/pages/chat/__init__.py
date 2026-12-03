@@ -1433,6 +1433,15 @@ class ChatPage(BasePage):
         *selecteds,
     ):
         """Chat function"""
+        if not chat_history:
+            yield (
+                chat_history,
+                "",
+                gr.update(visible=False),
+                None,
+                chat_state,
+            )
+            return
         chat_input, chat_output = chat_history[-1]
         chat_history = chat_history[:-1]
 
@@ -1441,27 +1450,44 @@ class ChatPage(BasePage):
             chat_state["app"]["regen"] = True
 
         queue: asyncio.Queue[Optional[dict]] = asyncio.Queue()
-
-        # construct the pipeline
-        pipeline, reasoning_state = self.create_pipeline(
-            settings,
-            reasoning_type,
-            llm_type,
-            use_mind_map,
-            use_citation,
-            language,
-            chat_state,
-            command_state,
-            user_id,
-            *selecteds,
-        )
-        logger.debug("Reasoning state: %s", reasoning_state)
-        pipeline.set_output_queue(queue)
-
         text, refs, plot, plot_gr = "", "", None, gr.update(visible=False)
         msg_placeholder = getattr(
             flowsettings, "KH_CHAT_MSG_PLACEHOLDER", "Denke nach …"
         )
+
+        # construct the pipeline
+        try:
+            pipeline, reasoning_state = self.create_pipeline(
+                settings,
+                reasoning_type,
+                llm_type,
+                use_mind_map,
+                use_citation,
+                language,
+                chat_state,
+                command_state,
+                user_id,
+                *selecteds,
+            )
+            logger.debug("Reasoning state: %s", reasoning_state)
+            pipeline.set_output_queue(queue)
+        except Exception as e:
+            logger.error("create_pipeline failed: %s", e)
+            import traceback
+            traceback.print_exc()
+            error_msg = (
+                f"Pipeline-Fehler: {str(e)[:300]}\n\n"
+                f"Bitte versuche es erneut oder wähle ein anderes Modell."
+            )
+            yield (
+                chat_history + [(chat_input, error_msg)],
+                f"<div style='color:red'>{error_msg}</div>",
+                plot_gr,
+                plot,
+                chat_state,
+            )
+            return
+
         logger.debug("msg_placeholder: %s", msg_placeholder)
         yield (
             chat_history + [(chat_input, text or msg_placeholder)],
