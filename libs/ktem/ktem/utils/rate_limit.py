@@ -8,8 +8,8 @@ from decouple import config
 rate_limit_store: dict[str, dict] = defaultdict(dict)
 
 # Rate limit configuration
-RATE_LIMIT = config("RATE_LIMIT", default=20, cast=int)
-RATE_LIMIT_CHAT = config("RATE_LIMIT_CHAT", default=100, cast=int)
+RATE_LIMIT = config("RATE_LIMIT", default=50, cast=int)
+RATE_LIMIT_CHAT = config("RATE_LIMIT_CHAT", default=200, cast=int)
 RATE_LIMIT_PERIOD = timedelta(hours=24)
 
 
