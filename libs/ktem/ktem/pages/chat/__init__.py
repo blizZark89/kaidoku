@@ -1025,8 +1025,9 @@ class ChatPage(BasePage):
     ):
         """Submit a message to the chatbot"""
         if KH_DEMO_MODE:
-            sso_user_id = check_rate_limit("chat", request)
-            print("User ID:", sso_user_id)
+            check_rate_limit("chat", request)
+        else:
+            check_rate_limit("chat", request, user_id=str(user_id))
 
         if not chat_input:
             raise gr.Error("Eingabe ist leer")

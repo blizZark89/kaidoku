@@ -2202,6 +2202,8 @@ class FileIndexPage(BasePage):
             return []
         if KH_DEMO_MODE:
             check_rate_limit("file_upload", request)
+        else:
+            check_rate_limit("file_upload", request, user_id=str(user_id))
 
         returned_ids: list[str] = []
         settings = deepcopy(settings)
