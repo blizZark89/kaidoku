@@ -17,14 +17,18 @@ def _visible_user_ids(session: Session, actor) -> set[str]:
     if not actor:
         return set()
     if actor.is_admin:
-        users = session.exec(select(User)).all()
-        return {u.id for u in users}
+        return {actor.user.id}
     if actor.is_key_user:
         stmt = select(UserAccess).where(UserAccess.created_by == actor.user.id)
         created_users = {row.user_id for row in session.exec(stmt).all()}
         created_users.add(actor.user.id)
         return created_users
     return {actor.user.id}
+
+
+def _all_user_ids(session: Session) -> set[str]:
+    users = session.exec(select(User)).all()
+    return {u.id for u in users}
 
 
 def _scope_label(actor) -> str:
@@ -244,9 +248,12 @@ class StatisticsPage(BasePage):
             if filter_user and filter_user in effective_ids:
                 effective_ids = {filter_user}
 
-            # ── Daten laden ──
+            # ── Globale User-IDs für aggregierte Zahlen (Admin sieht Gesamt-Statistik) ──
+            global_ids = _all_user_ids(session) if actor.is_admin else effective_ids
+
+            # ── Daten laden (alle für globale Zahlen) ──
             all_convs = []
-            for uid in effective_ids:
+            for uid in global_ids:
                 all_convs.extend(session.exec(
                     select(Conversation).where(Conversation.user == uid)
                 ).all())
@@ -278,12 +285,15 @@ class StatisticsPage(BasePage):
                 total_questions += q_count
 
                 uid = c.user
-                if uid not in user_activity:
-                    user_activity[uid] = {"questions": 0, "likes": 0, "dislikes": 0, "last_active": ""}
-                user_activity[uid]["questions"] += q_count
-                date_str = str(c.date_updated)[:16] if hasattr(c, "date_updated") else ""
-                if date_str > user_activity[uid]["last_active"]:
-                    user_activity[uid]["last_active"] = date_str
+                visible_detail = uid in effective_ids
+
+                if visible_detail:
+                    if uid not in user_activity:
+                        user_activity[uid] = {"questions": 0, "likes": 0, "dislikes": 0, "last_active": ""}
+                    user_activity[uid]["questions"] += q_count
+                    date_str = str(c.date_updated)[:16] if hasattr(c, "date_updated") else ""
+                    if date_str > user_activity[uid]["last_active"]:
+                        user_activity[uid]["last_active"] = date_str
 
                 for retrieval_html in retrieval_msgs:
                     html = str(retrieval_html) if retrieval_html else ""
@@ -291,9 +301,10 @@ class StatisticsPage(BasePage):
                         questions_without_hits += 1
                     elif "pdf-link" in html or "citation" in html:
                         questions_with_hits += 1
-                        for s in _parse_sources_from_html(html):
-                            if s in existing_sources:
-                                doc_citation_counts[s] = doc_citation_counts.get(s, 0) + 1
+                        if visible_detail:
+                            for s in _parse_sources_from_html(html):
+                                if s in existing_sources:
+                                    doc_citation_counts[s] = doc_citation_counts.get(s, 0) + 1
 
                 if messages:
                     total_convs += 1
@@ -306,20 +317,22 @@ class StatisticsPage(BasePage):
                         idx, msg, liked = like_parts
                         if liked:
                             total_likes += 1
-                            user_activity[uid]["likes"] += 1
+                            if visible_detail:
+                                user_activity[uid]["likes"] += 1
                         else:
                             total_dislikes += 1
-                            user_activity[uid]["dislikes"] += 1
-                            bot_msg = ""
-                            _, bot_msg_value = _message_pair(messages, idx)
-                            if bot_msg_value:
-                                bot_msg = str(bot_msg_value)
-                            sources = []
-                            if idx < len(retrieval_msgs) and retrieval_msgs[idx]:
-                                sources = _parse_sources_from_html(str(retrieval_msgs[idx]))
-                            filtered_srcs = [s for s in sources if s in existing_sources]
-                            all_negative.append({
-                                "Benutzer": names.get(uid, uid),
+                            if visible_detail:
+                                user_activity[uid]["dislikes"] += 1
+                                bot_msg = ""
+                                _, bot_msg_value = _message_pair(messages, idx)
+                                if bot_msg_value:
+                                    bot_msg = str(bot_msg_value)
+                                sources = []
+                                if idx < len(retrieval_msgs) and retrieval_msgs[idx]:
+                                    sources = _parse_sources_from_html(str(retrieval_msgs[idx]))
+                                filtered_srcs = [s for s in sources if s in existing_sources]
+                                all_negative.append({
+                                    "Benutzer": names.get(uid, uid),
                                 "Frage": (str(msg) if msg else "")[:80],
                                 "Antwort (Vorschau)": bot_msg[:100] if bot_msg else "-",
                                 "Quellen": ", ".join(filtered_srcs[:3]) if filtered_srcs else "-",
