@@ -222,6 +222,8 @@ def _source_deletable_by_actor(
 ) -> bool:
     if source is None:
         return False
+    if actor and not has_upload_access(actor):
+        return False
     if _source_deletable_by_user(source, user_id):
         return True
     if not actor or not actor.is_key_user:
