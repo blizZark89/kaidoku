@@ -185,7 +185,7 @@ class StatisticsPage(BasePage):
                     interactive=True,
                 )
                 self.gap_csv_btn = gr.DownloadButton(
-                    "CSV herunterladen", variant="primary", visible=False, size="sm"
+                    "CSV herunterladen", variant="primary", visible=False
                 )
             self.gap_table = gr.DataFrame(
                 headers=["Team", "Dateigruppe", "Benutzer", "Frage", "Datum", "Verfügbare Dokumente"],
