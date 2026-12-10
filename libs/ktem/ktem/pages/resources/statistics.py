@@ -21,10 +21,11 @@ def _resolve_team_names(session: Session) -> dict[str, str]:
 
 def _resolve_group_names(session: Session) -> dict[str, str]:
     """Map group IDs to group names from the database."""
-    inspector = inspect(session.connection())
     mapping = {}
+    inspector = inspect(session.connection())
     for tname in inspector.get_table_names():
-        if tname.startswith("index__") and tname.endswith("__group"):
+        # index__1__group oder index__N__group
+        if "__group" in tname and "index__" in tname:
             try:
                 rows = session.exec(text(f'SELECT id, name FROM "{tname}"')).all()
                 for (gid, name) in rows:
@@ -154,7 +155,14 @@ def _extract_selected_data(data_source: dict) -> dict:
                     if gid:
                         group_filter = [str(gid)]
                 elif isinstance(gf, list):
-                    group_filter = gf
+                    # Liste kann dicts enthalten (z.B. [{"group_id": "...", "files": [...]}])
+                    for item in gf:
+                        if isinstance(item, dict):
+                            gid = item.get("group_id", "")
+                            if gid:
+                                group_filter.append(str(gid))
+                        elif isinstance(item, str):
+                            group_filter.append(item)
                 elif isinstance(gf, str) and gf.strip():
                     try:
                         import json as _json
