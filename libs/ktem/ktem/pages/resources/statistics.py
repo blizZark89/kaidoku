@@ -520,7 +520,11 @@ class StatisticsPage(BasePage):
             csv_path = None
             if csv_visible and gap_rows:
                 import tempfile
-                tmpf = tempfile.NamedTemporaryFile(delete=False, suffix=".csv")
+                datum = datetime.utcnow().strftime("%Y-%m-%d")
+                tmpf = tempfile.NamedTemporaryFile(
+                    delete=False, suffix=".csv",
+                    prefix=f"Wissensluecken_{datum}_",
+                )
                 csv_export = [{k: v for k, v in row.items() if k != "Benutzer"} for row in gap_rows]
                 pd.DataFrame(csv_export).to_csv(tmpf.name, index=False, sep=";", encoding="utf-8-sig")
                 csv_path = tmpf.name
