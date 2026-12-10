@@ -112,12 +112,17 @@ NO_HIT_PATTERNS = [
     "Keine Treffer",
     "No evidence",
     "nicht in den bereitgestellten Kontexten",
+    "nicht direkt enthalten",
+    "nicht enthalten",
     "keine relevanten Informationen",
     "Es tut mir leid",
     "kann ich Ihnen keine Informationen",
     "liegen mir keine Informationen",
     "keine passenden Informationen",
     "nicht genug Informationen",
+    "kann ich dazu leider keine Auskunft",
+    "weiß ich nicht",
+    "keine Informationen gefunden",
 ]
 
 
@@ -417,10 +422,10 @@ class StatisticsPage(BasePage):
                 for r_idx, retrieval_html in enumerate(retrieval_msgs):
                     html = str(retrieval_html) if retrieval_html else ""
                     # Prüfe auch die Bot-Antwort (z.B. "nicht in den Kontexten")
+                    # messages ist eine Liste von [Frage, Antwort]-Paaren
                     bot_answer = ""
-                    bot_idx = 2 * r_idx + 1
-                    if bot_idx < len(messages):
-                        _, bot_answer = _message_pair(messages, bot_idx)
+                    if r_idx < len(messages):
+                        _, bot_answer = _message_pair(messages, r_idx)
                     is_no_hit = (
                         "Keine Treffer" in html
                         or "No evidence" in html
