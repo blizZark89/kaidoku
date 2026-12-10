@@ -24,7 +24,7 @@ def _resolve_group_names(session: Session) -> dict[str, str]:
     inspector = inspect(session.connection())
     mapping = {}
     for tname in inspector.get_table_names():
-        if tname.startswith("index__") and tname.endswith("__filegroup"):
+        if tname.startswith("index__") and tname.endswith("__group"):
             try:
                 rows = session.exec(text(f'SELECT id, name FROM "{tname}"')).all()
                 for (gid, name) in rows:
