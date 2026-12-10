@@ -197,7 +197,7 @@ class StatisticsPage(BasePage):
                     elem_classes=["csv-download-btn"]
                 )
             self.gap_table = gr.DataFrame(
-                headers=["Team", "Dateigruppe", "Frage", "Datum", "Dokument"],
+                headers=["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"],
                 interactive=False,
                 label="Fragen ohne Antwort",
             )
@@ -472,7 +472,7 @@ class StatisticsPage(BasePage):
                             "Dateigruppe": ", ".join(groups) if groups else "-",
                             "Frage": user_msg_text[:120] if user_msg_text else "-",
                             "Datum": str(conv_date)[:16] if conv_date else "-",
-                            "Dokument": target_doc,
+                            "Vorgeschlagenes Dokument": target_doc,
                         })
 
                 if messages:
@@ -519,7 +519,7 @@ class StatisticsPage(BasePage):
             # Wissenslücken-Tabelle
             gap_rows.sort(key=lambda r: r["Datum"], reverse=True)
             gap_df = pd.DataFrame(gap_rows) if gap_rows else _df_empty(
-                ["Team", "Dateigruppe", "Frage", "Datum", "Dokument"]
+                ["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"]
             )
 
             # CSV-Download (nur Admin)
@@ -653,7 +653,7 @@ class StatisticsPage(BasePage):
             gr.update(value=30),
             gr.update(visible=False),
             pd.DataFrame([{"Team": "-", "Dateigruppe": "-",
-                           "Frage": "-", "Datum": "-", "Dokument": "-"}]),
+                           "Frage": "-", "Datum": "-", "Vorgeschlagenes Dokument": "-"}]),
             0, 0, 0,
             pd.DataFrame([{"Dokument": "-", "Team": "-", "Zitiert in Chats": "-"}]),
             pd.DataFrame([{"Dokument": "-", "Team": "-"}]),
