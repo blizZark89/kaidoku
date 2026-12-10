@@ -19,6 +19,21 @@ def _resolve_team_names(session: Session) -> dict[str, str]:
     return {t.id: t.name for t in teams}
 
 
+def _resolve_group_names(session: Session) -> dict[str, str]:
+    """Map group IDs to group names from the database."""
+    inspector = inspect(session.connection())
+    mapping = {}
+    for tname in inspector.get_table_names():
+        if tname.startswith("index__") and tname.endswith("__filegroup"):
+            try:
+                rows = session.exec(text(f'SELECT id, name FROM "{tname}"')).all()
+                for (gid, name) in rows:
+                    mapping[str(gid)] = name
+            except Exception:
+                continue
+    return mapping
+
+
 def _visible_user_ids(session: Session, actor) -> set[str]:
     if not actor:
         return set()
@@ -51,10 +66,13 @@ def _parse_sources_from_html(html: str) -> list[str]:
     if not html:
         return []
     sources = re.findall(r'data-src="[^"]*file=([^"]+)"', html)
+    seen = set()
     names = []
     for src in sources:
         name = src.rsplit("/", 1)[-1] if "/" in src else src
-        names.append(name)
+        if name not in seen:
+            seen.add(name)
+            names.append(name)
     return names
 
 
@@ -128,6 +146,19 @@ def _extract_selected_data(data_source: dict) -> dict:
                 gf = index_data[4]
                 if isinstance(gf, list):
                     group_filter = gf
+                elif isinstance(gf, str) and gf.strip():
+                    # Kann JSON-String sein: '{"group_id": "...", "files": [...]}'
+                    try:
+                        import json as _json
+                        parsed = _json.loads(gf)
+                        if isinstance(parsed, dict):
+                            gid = parsed.get("group_id", "")
+                            if gid:
+                                group_filter = [gid]
+                        elif isinstance(parsed, list):
+                            group_filter = parsed
+                    except (_json.JSONDecodeError, TypeError):
+                        pass
         result[str(index_key)] = {
             "team_filter": team_filter,
             "group_filter": group_filter,
@@ -154,7 +185,7 @@ class StatisticsPage(BasePage):
                     interactive=True,
                 )
                 self.gap_csv_btn = gr.DownloadButton(
-                    "CSV herunterladen", variant="primary", visible=False
+                    "CSV herunterladen", variant="primary", visible=False, size="sm"
                 )
             self.gap_table = gr.DataFrame(
                 headers=["Team", "Dateigruppe", "Benutzer", "Frage", "Datum", "Verfügbare Dokumente"],
@@ -279,6 +310,7 @@ class StatisticsPage(BasePage):
             scope = _scope_label(actor)
             names = _resolve_user_names(session)
             team_names = _resolve_team_names(session)
+            group_names = _resolve_group_names(session)
 
             # ── Dropdown-Choices ──
             if actor.is_admin:
@@ -418,7 +450,8 @@ class StatisticsPage(BasePage):
                                 teams.append(team_names.get(tf, tf))
                             if gf:
                                 for g in gf:
-                                    groups.append(str(g))
+                                    gid = str(g)
+                                    groups.append(group_names.get(gid, gid))
 
                         available_docs = _parse_sources_from_html(html)
 
@@ -484,7 +517,8 @@ class StatisticsPage(BasePage):
             if csv_visible and gap_rows:
                 import tempfile
                 tmpf = tempfile.NamedTemporaryFile(delete=False, suffix=".csv")
-                pd.DataFrame(gap_rows).to_csv(tmpf.name, index=False, sep=";", encoding="utf-8-sig")
+                csv_export = [{k: v for k, v in row.items() if k != "Benutzer"} for row in gap_rows]
+                pd.DataFrame(csv_export).to_csv(tmpf.name, index=False, sep=";", encoding="utf-8-sig")
                 csv_path = tmpf.name
 
             neg_rows = sorted(all_negative, key=lambda r: r["Benutzer"])[:20]
