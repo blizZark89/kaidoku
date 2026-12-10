@@ -149,37 +149,41 @@ def _extract_selected_data(data_source: dict) -> dict:
             if len(index_data) > 3:
                 team_filter = str(index_data[3] or "").strip()
             if len(index_data) > 4:
-                gf = index_data[4]
-                if isinstance(gf, dict):
-                    gid = gf.get("group_id", "")
-                    if gid:
-                        group_filter = [str(gid)]
-                elif isinstance(gf, list):
-                    # Liste kann dicts enthalten (z.B. [{"group_id": "...", "files": [...]}])
-                    for item in gf:
-                        if isinstance(item, dict):
-                            gid = item.get("group_id", "")
-                            if gid:
-                                group_filter.append(str(gid))
-                        elif isinstance(item, str):
-                            group_filter.append(item)
-                elif isinstance(gf, str) and gf.strip():
-                    try:
-                        import json as _json
-                        parsed = _json.loads(gf)
-                        if isinstance(parsed, dict):
-                            gid = parsed.get("group_id", "")
-                            if gid:
-                                group_filter = [str(gid)]
-                        elif isinstance(parsed, list):
-                            group_filter = parsed
-                    except (_json.JSONDecodeError, TypeError):
-                        pass
+                group_filter = _extract_group_ids(index_data[4])
         result[str(index_key)] = {
             "team_filter": team_filter,
             "group_filter": group_filter,
         }
     return result
+
+
+def _extract_group_ids(value) -> list[str]:
+    """Extract group IDs from any possible format.
+
+    Der group_selector kann sein:
+    - dict: {"group_id": "...", "files": [...]}
+    - str:  '{"group_id": "...", "files": [...]}'
+    - list: [{"group_id": "...", "files": [...]}]
+    - None
+    """
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        ids = []
+        for item in value:
+            ids.extend(_extract_group_ids(item))
+        return ids
+    if isinstance(value, dict):
+        gid = value.get("group_id", "")
+        return [str(gid)] if gid else []
+    if isinstance(value, str) and value.strip():
+        try:
+            import json as _json
+            parsed = _json.loads(value)
+            return _extract_group_ids(parsed)
+        except (_json.JSONDecodeError, TypeError):
+            pass
+    return []
 
 
 class StatisticsPage(BasePage):
