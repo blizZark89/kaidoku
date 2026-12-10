@@ -476,11 +476,18 @@ class StatisticsPage(BasePage):
                                     gid = str(g)
                                     groups.append(group_names.get(gid, gid))
 
-                        # Ziel-Dokument: erstes ausgewähltes Dokument
+                        # Ziel-Dokument: verfügbares PDF oder Namensvorschlag
                         target_doc = "-"
                         available_docs = _parse_sources_from_html(html)
                         if available_docs:
                             target_doc = available_docs[0]
+                        elif user_msg_text:
+                            words = user_msg_text.lower().split()
+                            punct = "?!.,:;\"'"
+                            keywords = [w.strip(punct) for w in words
+                                        if len(w.strip(punct)) > 3][:3]
+                            if keywords:
+                                target_doc = "_".join(keywords) + ".pdf"
                         gap_rows.append({
                             "Team": ", ".join(teams) if teams else "-",
                             "Dateigruppe": ", ".join(groups) if groups else "-",
