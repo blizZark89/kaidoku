@@ -90,6 +90,26 @@ def _like_entry_parts(entry):
     return index, message, bool(liked)
 
 
+NO_HIT_PATTERNS = [
+    "Keine Treffer",
+    "No evidence",
+    "nicht in den bereitgestellten Kontexten",
+    "keine relevanten Informationen",
+    "Es tut mir leid",
+    "kann ich Ihnen keine Informationen",
+    "liegen mir keine Informationen",
+    "keine passenden Informationen",
+    "nicht genug Informationen",
+]
+
+
+def _is_no_hit(bot_text: str) -> bool:
+    if not bot_text:
+        return False
+    t = str(bot_text).lower()
+    return any(p.lower() in t for p in NO_HIT_PATTERNS)
+
+
 def _extract_selected_data(data_source: dict) -> dict:
     """Extract team+group info from data_source.selected for all index entries."""
     if not data_source:
@@ -360,7 +380,16 @@ class StatisticsPage(BasePage):
 
                 for r_idx, retrieval_html in enumerate(retrieval_msgs):
                     html = str(retrieval_html) if retrieval_html else ""
-                    is_no_hit = "Keine Treffer" in html or "No evidence" in html
+                    # Prüfe auch die Bot-Antwort (z.B. "nicht in den Kontexten")
+                    bot_answer = ""
+                    bot_idx = 2 * r_idx + 1
+                    if bot_idx < len(messages):
+                        _, bot_answer = _message_pair(messages, bot_idx)
+                    is_no_hit = (
+                        "Keine Treffer" in html
+                        or "No evidence" in html
+                        or _is_no_hit(bot_answer)
+                    )
                     is_hit = "pdf-link" in html or "citation" in html
 
                     if is_no_hit:
