@@ -1,4 +1,6 @@
+import os
 import re
+import tempfile
 from datetime import datetime, timedelta
 import gradio as gr
 import pandas as pd
@@ -538,15 +540,12 @@ class StatisticsPage(BasePage):
             csv_visible = is_admin
             csv_path = None
             if csv_visible and gap_rows:
-                import tempfile
                 datum = datetime.utcnow().strftime("%Y-%m-%d")
-                tmpf = tempfile.NamedTemporaryFile(
-                    delete=False, suffix=".csv",
-                    prefix=f"Wissensluecken_{datum}_",
+                csv_path = os.path.join(
+                    tempfile.gettempdir(),
+                    f"Wissensluecken_{datum}.csv",
                 )
-                csv_export = gap_rows
-                pd.DataFrame(csv_export).to_csv(tmpf.name, index=False, sep=";", encoding="utf-8-sig")
-                csv_path = tmpf.name
+                pd.DataFrame(gap_rows).to_csv(csv_path, index=False, sep=";", encoding="utf-8-sig")
 
             neg_rows = sorted(all_negative, key=lambda r: r["Benutzer"])[:20]
             neg_df = pd.DataFrame(neg_rows) if neg_rows else _df_empty(
