@@ -144,17 +144,20 @@ def _extract_selected_data(data_source: dict) -> dict:
                 team_filter = str(index_data[3] or "").strip()
             if len(index_data) > 4:
                 gf = index_data[4]
-                if isinstance(gf, list):
+                if isinstance(gf, dict):
+                    gid = gf.get("group_id", "")
+                    if gid:
+                        group_filter = [str(gid)]
+                elif isinstance(gf, list):
                     group_filter = gf
                 elif isinstance(gf, str) and gf.strip():
-                    # Kann JSON-String sein: '{"group_id": "...", "files": [...]}'
                     try:
                         import json as _json
                         parsed = _json.loads(gf)
                         if isinstance(parsed, dict):
                             gid = parsed.get("group_id", "")
                             if gid:
-                                group_filter = [gid]
+                                group_filter = [str(gid)]
                         elif isinstance(parsed, list):
                             group_filter = parsed
                     except (_json.JSONDecodeError, TypeError):
@@ -185,7 +188,8 @@ class StatisticsPage(BasePage):
                     interactive=True,
                 )
                 self.gap_csv_btn = gr.DownloadButton(
-                    "CSV herunterladen", variant="primary", visible=False
+                    "CSV herunterladen", variant="primary", visible=False,
+                    elem_classes=["csv-download-btn"]
                 )
             self.gap_table = gr.DataFrame(
                 headers=["Team", "Dateigruppe", "Benutzer", "Frage", "Datum", "Verfügbare Dokumente"],

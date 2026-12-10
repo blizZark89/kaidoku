@@ -494,4 +494,12 @@ svg.markmap text {
   place-items: center;
 }
 
+/* CSV-Button in Statistik: normale Groesse wie andere Buttons */
+.csv-download-btn {
+  max-height: 42px !important;
+  min-width: unset !important;
+  width: fit-content !important;
+  padding: 0 16px !important;
+}
+
 
