@@ -1,8 +1,9 @@
 import re
+from datetime import datetime, timedelta
 import gradio as gr
 import pandas as pd
 from ktem.app import BasePage
-from ktem.authz import get_access_context
+from ktem.authz import get_access_context, has_upload_access
 from ktem.db.models import Conversation, Team, User, UserAccess, engine
 from sqlalchemy import inspect, text
 from sqlmodel import Session, select
@@ -11,6 +12,11 @@ from sqlmodel import Session, select
 def _resolve_user_names(session: Session) -> dict[str, str]:
     users = session.exec(select(User)).all()
     return {u.id: u.username for u in users}
+
+
+def _resolve_team_names(session: Session) -> dict[str, str]:
+    teams = session.exec(select(Team)).all()
+    return {t.id: t.name for t in teams}
 
 
 def _visible_user_ids(session: Session, actor) -> set[str]:
@@ -84,6 +90,31 @@ def _like_entry_parts(entry):
     return index, message, bool(liked)
 
 
+def _extract_selected_data(data_source: dict) -> dict:
+    """Extract team+group info from data_source.selected for all index entries."""
+    if not data_source:
+        return {}
+    selected = data_source.get("selected", {})
+    if not isinstance(selected, dict):
+        return {}
+    result = {}
+    for index_key, index_data in selected.items():
+        team_filter = ""
+        group_filter = []
+        if isinstance(index_data, list):
+            if len(index_data) > 3:
+                team_filter = str(index_data[3] or "").strip()
+            if len(index_data) > 4:
+                gf = index_data[4]
+                if isinstance(gf, list):
+                    group_filter = gf
+        result[str(index_key)] = {
+            "team_filter": team_filter,
+            "group_filter": group_filter,
+        }
+    return result
+
+
 class StatisticsPage(BasePage):
 
     def __init__(self, app):
@@ -93,7 +124,68 @@ class StatisticsPage(BasePage):
     def on_building_ui(self):
         self.scope_label = gr.Markdown("", elem_id="stats-scope")
 
-        # Filter-Dropdowns (initial versteckt, werden von load_statistics sichtbar)
+        # ── Wissenslücken (immer offen) ──
+        with gr.Accordion("Wissenslücken", open=True):
+            with gr.Row():
+                self.gap_days = gr.Dropdown(
+                    label="Zeitraum",
+                    choices=[("Letzte 7 Tage", 7), ("Letzte 30 Tage", 30), ("Alle", 0)],
+                    value=30,
+                    interactive=True,
+                )
+                self.gap_csv_btn = gr.DownloadButton(
+                    "CSV herunterladen", variant="primary", visible=False
+                )
+            self.gap_table = gr.DataFrame(
+                headers=["Team", "Dateigruppe", "Benutzer", "Frage", "Datum", "Verfügbare Dokumente"],
+                interactive=False,
+                label="Fragen ohne Antwort",
+            )
+
+        # ── Chat-Statistik (zu) ──
+        with gr.Accordion("Chat-Statistik", open=False):
+            with gr.Row():
+                self.total_questions = gr.Number(label="Fragen gestellt", value=0, interactive=False)
+                self.citation_hit_rate = gr.Number(label="Trefferquote (%)", value=0, interactive=False)
+                self.total_convs_count = gr.Number(label="Chats geführt", value=0, interactive=False)
+
+        # ── Dokument-Nutzung (zu) ──
+        with gr.Accordion("Dokument-Nutzung", open=False):
+            with gr.Row():
+                self.top_docs = gr.DataFrame(
+                    headers=["Dokument", "Team", "Zitiert in Chats"],
+                    interactive=False,
+                    label="Meistzitierte Dokumente",
+                )
+                self.unused_docs = gr.DataFrame(
+                    headers=["Dokument", "Team"],
+                    interactive=False,
+                    label="Ungenutzte Dokumente",
+                )
+
+        # ── Bewertungen (zu) ──
+        with gr.Accordion("Bewertungen", open=False):
+            with gr.Row():
+                self.total_likes = gr.Number(label="👍 Positiv", value=0, interactive=False)
+                self.total_dislikes = gr.Number(label="👎 Negativ", value=0, interactive=False)
+                self.like_quote = gr.Number(label="Quote (%)", value=0, interactive=False)
+                self.feedback_count = gr.Number(label="Chats bewertet", value=0, interactive=False)
+            self.recent_negative = gr.DataFrame(
+                headers=["Benutzer", "Frage", "Antwort (Vorschau)", "Quellen"],
+                interactive=False,
+                label="Zuletzt negativ bewertet",
+            )
+
+        # ── Nutzer-Aktivität (zu) ──
+        self.user_activity_section = gr.Markdown("## Nutzer-Aktivität", visible=False)
+        self.user_activity_table = gr.DataFrame(
+            headers=["Benutzer", "Fragen", "👍", "👎", "Letzte Aktivität"],
+            interactive=False,
+            label="Nutzer-Aktivität",
+            visible=False,
+        )
+
+        # ── Filter + Button ──
         with gr.Row():
             self.filter_team = gr.Dropdown(
                 label="Team filtern",
@@ -109,102 +201,55 @@ class StatisticsPage(BasePage):
                 visible=False,
                 interactive=True,
             )
-
-        # ── Feedback ──
-        gr.Markdown("## Bewertungen (👍/👎)")
-        with gr.Row():
-            self.total_likes = gr.Number(label="👍 Positiv", value=0, interactive=False)
-            self.total_dislikes = gr.Number(label="👎 Negativ", value=0, interactive=False)
-            self.like_quote = gr.Number(label="Quote (%)", value=0, interactive=False)
-            self.feedback_count = gr.Number(label="Chats bewertet", value=0, interactive=False)
-
-        self.recent_negative = gr.DataFrame(
-            headers=["Benutzer", "Frage", "Antwort (Vorschau)", "Quellen"],
-            interactive=False,
-            label="Zuletzt negativ bewertet",
-        )
-
-        # ── Dokument-Nutzung ──
-        gr.Markdown("## Dokument-Nutzung")
-        with gr.Row():
-            self.top_docs = gr.DataFrame(
-                headers=["Dokument", "Zitiert in Chats"],
-                interactive=False,
-                label="Meistzitierte Dokumente",
-            )
-            self.unused_docs = gr.DataFrame(
-                headers=["Dokument"],
-                interactive=False,
-                label="Ungenutzte Dokumente",
-            )
-
-        # ── Chat-Statistik ──
-        gr.Markdown("## Chat-Statistik")
-        with gr.Row():
-            self.total_questions = gr.Number(label="Fragen gestellt", value=0, interactive=False)
-            self.citation_hit_rate = gr.Number(label="Trefferquote (%)", value=0, interactive=False)
-            self.total_convs_count = gr.Number(label="Chats geführt", value=0, interactive=False)
-
-        # ── Nutzer-Aktivität (admin/keyuser) ──
-        self.user_activity_section = gr.Markdown("## Nutzer-Aktivität", visible=False)
-        self.user_activity_table = gr.DataFrame(
-            headers=["Benutzer", "Fragen", "👍", "👎", "Letzte Aktivität"],
-            interactive=False,
-            label="Nutzer-Aktivität",
-            visible=False,
-        )
-
         self.btn_refresh = gr.Button("Aktualisieren", variant="primary")
 
     def on_register_events(self):
-        # Alle Outputs — gleiche Liste für alle Events
         all_outputs = [
             self.scope_label,
-            self.filter_team,
-            self.filter_user,
+            self.gap_days,
+            self.gap_csv_btn,
+            self.gap_table,
+            self.total_questions,
+            self.citation_hit_rate,
+            self.total_convs_count,
+            self.top_docs,
+            self.unused_docs,
             self.total_likes,
             self.total_dislikes,
             self.like_quote,
             self.feedback_count,
             self.recent_negative,
-            self.top_docs,
-            self.unused_docs,
-            self.total_questions,
-            self.citation_hit_rate,
-            self.total_convs_count,
             self.user_activity_section,
             self.user_activity_table,
+            self.filter_team,
+            self.filter_user,
         ]
 
-        # Button
         self.btn_refresh.click(
             self.load_statistics,
-            inputs=[self._app.user_id, self.filter_team, self.filter_user],
+            inputs=[self._app.user_id, self.filter_team, self.filter_user, self.gap_days],
             outputs=all_outputs,
         )
 
-        # Tab geöffnet / Login
         self._app.user_id.change(
             self.load_statistics,
-            inputs=[self._app.user_id, self.filter_team, self.filter_user],
+            inputs=[self._app.user_id, self.filter_team, self.filter_user, self.gap_days],
             outputs=all_outputs,
         )
 
-        # Team-Filter geändert
         self.filter_team.change(
             self.load_statistics,
-            inputs=[self._app.user_id, self.filter_team, self.filter_user],
+            inputs=[self._app.user_id, self.filter_team, self.filter_user, self.gap_days],
             outputs=all_outputs,
         )
 
-        # Nutzer-Filter geändert
         self.filter_user.change(
             self.load_statistics,
-            inputs=[self._app.user_id, self.filter_team, self.filter_user],
+            inputs=[self._app.user_id, self.filter_team, self.filter_user, self.gap_days],
             outputs=all_outputs,
         )
 
-    def load_statistics(self, user_id=None, filter_team=None, filter_user=None):
+    def load_statistics(self, user_id=None, filter_team=None, filter_user=None, gap_days=None):
         with Session(engine) as session:
             actor = get_access_context(session, user_id)
             if not actor:
@@ -213,11 +258,12 @@ class StatisticsPage(BasePage):
             visible_ids = _visible_user_ids(session, actor)
             scope = _scope_label(actor)
             names = _resolve_user_names(session)
+            team_names = _resolve_team_names(session)
 
-            # ── Dropdown-Choices bauen ──
-            # Team-Filter
+            # ── Dropdown-Choices ──
             if actor.is_admin:
-                team_choices = [(t.name, t.id) for t in session.exec(select(Team)).all()]
+                all_teams = session.exec(select(Team)).all()
+                team_choices = [(t.name, t.id) for t in all_teams]
             elif actor.is_key_user:
                 all_teams = session.exec(select(Team)).all()
                 team_choices = [(t.name, t.id) for t in all_teams
@@ -225,20 +271,18 @@ class StatisticsPage(BasePage):
             else:
                 team_choices = []
 
-            # Nutzer-Filter
             user_choices = []
             for u in session.exec(select(User)).all():
                 if u.id in visible_ids:
                     user_choices.append((u.username, u.id))
 
-            # ── Sichtbarkeit ──
             is_privileged = actor.is_admin or actor.is_key_user
+            is_admin = bool(actor.is_admin)
             team_visible = is_privileged and len(team_choices) > 0
             user_visible = is_privileged
 
             # ── Effektive User-IDs ──
             if filter_team and is_privileged:
-                # Nutzer im gewählten Team
                 stmt = select(UserAccess).where(UserAccess.team_id.like(f"%{filter_team}%"))
                 team_user_ids = {row.user_id for row in session.exec(stmt).all()}
                 effective_ids = (visible_ids & team_user_ids) if visible_ids else team_user_ids
@@ -248,10 +292,10 @@ class StatisticsPage(BasePage):
             if filter_user and filter_user in effective_ids:
                 effective_ids = {filter_user}
 
-            # ── Globale User-IDs für aggregierte Zahlen (Admin sieht Gesamt-Statistik) ──
+            # Globale IDs für aggregierte Zahlen (Admin)
             global_ids = _all_user_ids(session) if actor.is_admin else effective_ids
 
-            # ── Daten laden (alle für globale Zahlen) ──
+            # ── Daten laden ──
             all_convs = []
             for uid in global_ids:
                 all_convs.extend(session.exec(
@@ -259,6 +303,8 @@ class StatisticsPage(BasePage):
                 ).all())
 
             existing_sources = self._get_existing_source_names(session)
+            source_team_map = self._build_source_team_map(session)
+
             doc_citation_counts = {}
             total_questions = 0
             questions_with_hits = 0
@@ -269,18 +315,32 @@ class StatisticsPage(BasePage):
             total_likes = 0
             total_dislikes = 0
             feedback_conv_count = 0
+            gap_rows = []
+
+            # Datumsfilter
+            cutoff = None
+            if gap_days and gap_days > 0:
+                cutoff = datetime.utcnow() - timedelta(days=gap_days)
 
             for c in all_convs:
                 ds = c.data_source or {}
                 messages = ds.get("messages", [])
-                likes = ds.get("likes", [])
+                likes_data = ds.get("likes", [])
                 retrieval_msgs = ds.get("retrieval_messages", [])
+
+                conv_date = None
+                if hasattr(c, "date_updated") and c.date_updated:
+                    conv_date = c.date_updated
+                elif hasattr(c, "date_created") and c.date_created:
+                    conv_date = c.date_created
+                if conv_date and cutoff and conv_date.replace(tzinfo=None) < cutoff:
+                    continue
 
                 user_msgs = []
                 for idx in range(len(messages)):
                     user_msg, _ = _message_pair(messages, idx)
                     if user_msg:
-                        user_msgs.append(user_msg)
+                        user_msgs.append((idx, user_msg))
                 q_count = len(user_msgs)
                 total_questions += q_count
 
@@ -291,27 +351,63 @@ class StatisticsPage(BasePage):
                     if uid not in user_activity:
                         user_activity[uid] = {"questions": 0, "likes": 0, "dislikes": 0, "last_active": ""}
                     user_activity[uid]["questions"] += q_count
-                    date_str = str(c.date_updated)[:16] if hasattr(c, "date_updated") else ""
+                    date_str = str(conv_date)[:16] if conv_date else ""
                     if date_str > user_activity[uid]["last_active"]:
                         user_activity[uid]["last_active"] = date_str
 
-                for retrieval_html in retrieval_msgs:
+                # Team+Gruppe aus selected extrahieren
+                selected_info = _extract_selected_data(ds)
+
+                for r_idx, retrieval_html in enumerate(retrieval_msgs):
                     html = str(retrieval_html) if retrieval_html else ""
-                    if "Keine Treffer" in html or "No evidence" in html:
+                    is_no_hit = "Keine Treffer" in html or "No evidence" in html
+                    is_hit = "pdf-link" in html or "citation" in html
+
+                    if is_no_hit:
                         questions_without_hits += 1
-                    elif "pdf-link" in html or "citation" in html:
+                    elif is_hit:
                         questions_with_hits += 1
                         if visible_detail:
                             for s in _parse_sources_from_html(html):
                                 if s in existing_sources:
                                     doc_citation_counts[s] = doc_citation_counts.get(s, 0) + 1
 
+                    # Wissenslücken: Keine Treffer sammeln
+                    if is_no_hit:
+                        user_msg_text = ""
+                        for mi, mtext in user_msgs:
+                            if mi == r_idx:
+                                user_msg_text = mtext
+                                break
+
+                        teams = []
+                        groups = []
+                        for _ik, sd in selected_info.items():
+                            tf = sd.get("team_filter", "")
+                            gf = sd.get("group_filter", [])
+                            if tf:
+                                teams.append(team_names.get(tf, tf))
+                            if gf:
+                                for g in gf:
+                                    groups.append(str(g))
+
+                        available_docs = _parse_sources_from_html(html)
+
+                        gap_rows.append({
+                            "Team": ", ".join(teams) if teams else "-",
+                            "Dateigruppe": ", ".join(groups) if groups else "-",
+                            "Benutzer": names.get(uid, uid),
+                            "Frage": user_msg_text[:120] if user_msg_text else "-",
+                            "Datum": str(conv_date)[:16] if conv_date else "-",
+                            "Verfügbare Dokumente": ", ".join(available_docs[:5]) if available_docs else "-",
+                        })
+
                 if messages:
                     total_convs += 1
 
-                if likes:
+                if likes_data:
                     feedback_conv_count += 1
-                for entry in likes:
+                for entry in likes_data:
                     like_parts = _like_entry_parts(entry)
                     if like_parts:
                         idx, msg, liked = like_parts
@@ -333,10 +429,10 @@ class StatisticsPage(BasePage):
                                 filtered_srcs = [s for s in sources if s in existing_sources]
                                 all_negative.append({
                                     "Benutzer": names.get(uid, uid),
-                                "Frage": (str(msg) if msg else "")[:80],
-                                "Antwort (Vorschau)": bot_msg[:100] if bot_msg else "-",
-                                "Quellen": ", ".join(filtered_srcs[:3]) if filtered_srcs else "-",
-                            })
+                                    "Frage": (str(msg) if msg else "")[:80],
+                                    "Antwort (Vorschau)": bot_msg[:100] if bot_msg else "-",
+                                    "Quellen": ", ".join(filtered_srcs[:3]) if filtered_srcs else "-",
+                                })
 
             # ── Berechnungen ──
             total_all = total_likes + total_dislikes
@@ -347,6 +443,21 @@ class StatisticsPage(BasePage):
             def _df_empty(cols, placeholder="-"):
                 return pd.DataFrame([{c: placeholder for c in cols}])
 
+            # Wissenslücken-Tabelle
+            gap_rows.sort(key=lambda r: r["Datum"], reverse=True)
+            gap_df = pd.DataFrame(gap_rows) if gap_rows else _df_empty(
+                ["Team", "Dateigruppe", "Benutzer", "Frage", "Datum", "Verfügbare Dokumente"]
+            )
+
+            # CSV-Download (nur Admin)
+            csv_visible = is_admin
+            csv_path = None
+            if csv_visible and gap_rows:
+                import tempfile
+                tmpf = tempfile.NamedTemporaryFile(delete=False, suffix=".csv")
+                pd.DataFrame(gap_rows).to_csv(tmpf.name, index=False, sep=";", encoding="utf-8-sig")
+                csv_path = tmpf.name
+
             neg_rows = sorted(all_negative, key=lambda r: r["Benutzer"])[:20]
             neg_df = pd.DataFrame(neg_rows) if neg_rows else _df_empty(
                 ["Benutzer", "Frage", "Antwort (Vorschau)", "Quellen"]
@@ -354,14 +465,26 @@ class StatisticsPage(BasePage):
 
             filtered_citations = {k: v for k, v in doc_citation_counts.items() if k in existing_sources}
             top_docs_sorted = sorted(filtered_citations.items(), key=lambda x: -x[1])[:15]
-            top_rows = [{"Dokument": d, "Zitiert in Chats": c} for d, c in top_docs_sorted]
+            top_rows = []
+            for d, c in top_docs_sorted:
+                top_rows.append({
+                    "Dokument": d,
+                    "Team": source_team_map.get(d, "-"),
+                    "Zitiert in Chats": c,
+                })
             top_df = pd.DataFrame(top_rows) if top_rows else _df_empty(
-                ["Dokument", "Zitiert in Chats"], "Keine Daten"
+                ["Dokument", "Team", "Zitiert in Chats"], "Keine Daten"
             )
 
-            unused_rows = self._get_unused_docs(session, actor, visible_ids, set(doc_citation_counts.keys()))
+            unused_docs_set = set(existing_sources) - set(doc_citation_counts.keys())
+            unused_rows = []
+            for n in sorted(unused_docs_set)[:30]:
+                unused_rows.append({
+                    "Dokument": n,
+                    "Team": source_team_map.get(n, "-"),
+                })
             unused_df = pd.DataFrame(unused_rows) if unused_rows else _df_empty(
-                ["Dokument"], "Keine ungenutzten Dokumente"
+                ["Dokument", "Team"], "Keine ungenutzten Dokumente"
             )
 
             ua_rows = []
@@ -378,24 +501,31 @@ class StatisticsPage(BasePage):
             )
 
             show_ua = is_privileged
-            scope_html = f"<div style='padding:8px 12px;background:#1e1e2e;border-radius:6px;font-weight:700;color:#f97316;font-size:16px'>{scope}</div>"
+            scope_html = (
+                f"<div style='padding:8px 12px;background:#1e1e2e;border-radius:6px;"
+                f"font-weight:700;color:#f97316;font-size:16px'>{scope}</div>"
+            )
 
+            # Gradio DownloadButton: bei leerem CSV ein Dummy verwenden
             return (
                 scope_html,
-                gr.update(choices=team_choices, visible=team_visible),
-                gr.update(choices=user_choices, visible=user_visible),
+                gr.update(value=gap_days if gap_days else 30),
+                gr.update(value=csv_path, visible=csv_visible),
+                gap_df,
+                total_questions,
+                hit_rate,
+                total_convs,
+                top_df,
+                unused_df,
                 total_likes,
                 total_dislikes,
                 like_quote_val,
                 feedback_conv_count,
                 neg_df,
-                top_df,
-                unused_df,
-                total_questions,
-                hit_rate,
-                total_convs,
                 gr.update(visible=show_ua),
                 gr.update(visible=show_ua, value=ua_df),
+                gr.update(choices=team_choices, visible=team_visible),
+                gr.update(choices=user_choices, visible=user_visible),
             )
 
     def _get_existing_source_names(self, session) -> set[str]:
@@ -411,20 +541,48 @@ class StatisticsPage(BasePage):
                     continue
         return sources
 
-    def _get_unused_docs(self, session, actor, visible_ids, cited_names):
-        all_sources = self._get_existing_source_names(session)
-        return [{"Dokument": n} for n in sorted(all_sources - cited_names)][:30]
+    def _build_source_team_map(self, session) -> dict[str, str]:
+        """Erstellt ein Mapping Dokument-Name -> Team-Name."""
+        mapping = {}
+        teams = session.exec(select(Team)).all()
+        team_id_to_name = {t.id: t.name for t in teams}
+        inspector = inspect(session.connection())
+        for tname in inspector.get_table_names():
+            if tname.startswith("index__") and tname.endswith("__source"):
+                try:
+                    rows = session.exec(text(f'SELECT name, note FROM "{tname}"')).all()
+                    for (name, note) in rows:
+                        if note:
+                            import json
+                            try:
+                                note_data = json.loads(note) if isinstance(note, str) else note
+                                team_ids = note_data.get("team_ids", [])
+                                if team_ids:
+                                    team_names = []
+                                    for tid in team_ids:
+                                        tn = team_id_to_name.get(str(tid), str(tid))
+                                        team_names.append(tn)
+                                    mapping[name] = ", ".join(team_names)
+                            except (json.JSONDecodeError, TypeError):
+                                pass
+                except Exception:
+                    continue
+        return mapping
 
     def _empty_result(self):
         return (
             "Keine Daten",
-            gr.update(choices=[], visible=False),
-            gr.update(choices=[], visible=False),
+            gr.update(value=30),
+            gr.update(visible=False),
+            pd.DataFrame([{"Team": "-", "Dateigruppe": "-", "Benutzer": "-",
+                           "Frage": "-", "Datum": "-", "Verfügbare Dokumente": "-"}]),
+            0, 0, 0,
+            pd.DataFrame([{"Dokument": "-", "Team": "-", "Zitiert in Chats": "-"}]),
+            pd.DataFrame([{"Dokument": "-", "Team": "-"}]),
             0, 0, 0, 0,
             pd.DataFrame([{"Benutzer": "-", "Frage": "-", "Antwort (Vorschau)": "-", "Quellen": "-"}]),
-            pd.DataFrame([{"Dokument": "-", "Zitiert in Chats": "-"}]),
-            pd.DataFrame([{"Dokument": "-"}]),
-            0, 0, 0,
             gr.update(visible=False),
             gr.update(visible=False),
+            gr.update(choices=[], visible=False),
+            gr.update(choices=[], visible=False),
         )

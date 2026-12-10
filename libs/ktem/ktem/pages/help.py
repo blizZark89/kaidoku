@@ -158,6 +158,7 @@ class HelpPage:
         self.benutzer_teams_md = self._load_local_doc("benutzer_teams.md")
         self.dokumente_mehr_md = self._load_local_doc("dokumente_mehr.md")
         self.faq_fehler_md = self._load_local_doc("faq_fehler.md")
+        self.statistik_md = self._load_local_doc("statistik.md")
         self.user_guide_md = self._load_local_doc("user_doku.md")
         self.key_user_guide_md = self._load_local_doc("keyuser_doku.md")
         self.admin_guide_md = self._load_local_doc("admin_doku.md")
@@ -204,6 +205,9 @@ class HelpPage:
         with gr.Accordion("FAQ & Fehler", open=False):
             self.faq_fehler_guide = gr.Markdown()
 
+        with gr.Accordion("Statistik", open=False):
+            self.statistik_guide = gr.Markdown()
+
         with gr.Accordion("Rollen", open=False):
             self.roles_guide = gr.Markdown()
 
@@ -240,6 +244,7 @@ class HelpPage:
                     self.benutzer_teams_guide,
                     self.dokumente_mehr_guide,
                     self.faq_fehler_guide,
+                    self.statistik_guide,
                     self.roles_guide,
                     self.version_history_accordion,
                 ],
@@ -254,6 +259,7 @@ class HelpPage:
                     self.benutzer_teams_guide,
                     self.dokumente_mehr_guide,
                     self.faq_fehler_guide,
+                    self.statistik_guide,
                     self.roles_guide,
                     self.version_history_accordion,
                 ],
@@ -269,6 +275,7 @@ class HelpPage:
                     self.benutzer_teams_guide,
                     self.dokumente_mehr_guide,
                     self.faq_fehler_guide,
+                    self.statistik_guide,
                     self.roles_guide,
                     self.version_history_accordion,
                 ],
@@ -308,6 +315,7 @@ class HelpPage:
         benutzer_teams = self.benutzer_teams_md
         dokumente_mehr = self.dokumente_mehr_md
         faq_fehler = self.faq_fehler_md
+        statistik = self.statistik_md
         guide_user = self.user_guide_md
         guide_key_user = self.key_user_guide_md
         guide_admin = self.admin_guide_md
@@ -316,7 +324,7 @@ class HelpPage:
         )
 
         if not self._app.f_user_management:
-            return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, roles_guide, gr.update(visible=False)
+            return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, statistik, roles_guide, gr.update(visible=False)
 
         role = "user"
         with Session(engine) as session:
@@ -328,9 +336,9 @@ class HelpPage:
                     role = "key_user"
 
         if role == "admin":
-            return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, roles_guide, gr.update(visible=True)
+            return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, statistik, roles_guide, gr.update(visible=True)
 
         if role == "key_user":
-            return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, roles_guide, gr.update(visible=False)
+            return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, statistik, roles_guide, gr.update(visible=False)
 
-        return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, roles_guide, gr.update(visible=False)
+        return schnellstart, chat_suche, benutzer_teams, dokumente_mehr, faq_fehler, statistik, roles_guide, gr.update(visible=False)
