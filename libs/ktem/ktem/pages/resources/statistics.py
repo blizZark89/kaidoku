@@ -197,7 +197,7 @@ class StatisticsPage(BasePage):
                     elem_classes=["csv-download-btn"]
                 )
             self.gap_table = gr.DataFrame(
-                headers=["Team", "Dateigruppe", "Benutzer", "Frage", "Datum", "Verfügbare Dokumente"],
+                headers=["Team", "Dateigruppe", "Frage", "Datum", "Verfügbare Dokumente"],
                 interactive=False,
                 label="Fragen ohne Antwort",
             )
@@ -467,7 +467,6 @@ class StatisticsPage(BasePage):
                         gap_rows.append({
                             "Team": ", ".join(teams) if teams else "-",
                             "Dateigruppe": ", ".join(groups) if groups else "-",
-                            "Benutzer": names.get(uid, uid),
                             "Frage": user_msg_text[:120] if user_msg_text else "-",
                             "Datum": str(conv_date)[:16] if conv_date else "-",
                             "Verfügbare Dokumente": ", ".join(available_docs[:5]) if available_docs else "-",
@@ -517,7 +516,7 @@ class StatisticsPage(BasePage):
             # Wissenslücken-Tabelle
             gap_rows.sort(key=lambda r: r["Datum"], reverse=True)
             gap_df = pd.DataFrame(gap_rows) if gap_rows else _df_empty(
-                ["Team", "Dateigruppe", "Benutzer", "Frage", "Datum", "Verfügbare Dokumente"]
+                ["Team", "Dateigruppe", "Frage", "Datum", "Verfügbare Dokumente"]
             )
 
             # CSV-Download (nur Admin)
@@ -530,7 +529,7 @@ class StatisticsPage(BasePage):
                     delete=False, suffix=".csv",
                     prefix=f"Wissensluecken_{datum}_",
                 )
-                csv_export = [{k: v for k, v in row.items() if k != "Benutzer"} for row in gap_rows]
+                csv_export = gap_rows
                 pd.DataFrame(csv_export).to_csv(tmpf.name, index=False, sep=";", encoding="utf-8-sig")
                 csv_path = tmpf.name
 
@@ -650,7 +649,7 @@ class StatisticsPage(BasePage):
             "Keine Daten",
             gr.update(value=30),
             gr.update(visible=False),
-            pd.DataFrame([{"Team": "-", "Dateigruppe": "-", "Benutzer": "-",
+            pd.DataFrame([{"Team": "-", "Dateigruppe": "-",
                            "Frage": "-", "Datum": "-", "Verfügbare Dokumente": "-"}]),
             0, 0, 0,
             pd.DataFrame([{"Dokument": "-", "Team": "-", "Zitiert in Chats": "-"}]),
