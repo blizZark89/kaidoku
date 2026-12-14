@@ -225,7 +225,7 @@ class StatisticsPage(BasePage):
                     interactive=True,
                     scale=3,
                 )
-                self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1)
+                self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1, elem_classes=["refresh-btn"])
             self.gap_table = gr.DataFrame(
                 headers=["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"],
                 interactive=False,
