@@ -274,8 +274,8 @@ class StatisticsPage(BasePage):
                 label="Nutzer-Aktivität",
             )
 
-        # ── Filter ──
-        with gr.Accordion("Filter", open=False, visible=False) as self.filter_section:
+        # ── Export ──
+        with gr.Accordion("Export", open=False, visible=False) as self.filter_section:
             with gr.Row():
                 self.filter_team = gr.Dropdown(
                     label="Team filtern",
@@ -289,11 +289,11 @@ class StatisticsPage(BasePage):
                     value=None,
                     interactive=True,
                 )
-        with gr.Row():
-            self.gap_csv_btn = gr.DownloadButton(
-                "CSV herunterladen", variant="primary", visible=False,
-                elem_classes=["csv-download-btn"]
-            )
+            with gr.Row():
+                self.gap_csv_btn = gr.DownloadButton(
+                    "CSV herunterladen", variant="primary", visible=False,
+                    elem_classes=["csv-download-btn"]
+                )
         with gr.Accordion("Wissenslücken zurücksetzen", open=False, visible=False) as self.reset_section:
             with gr.Row():
                 self.reset_team = gr.Dropdown(
