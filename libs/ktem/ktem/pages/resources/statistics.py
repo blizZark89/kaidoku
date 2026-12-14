@@ -745,9 +745,15 @@ class StatisticsPage(BasePage):
             if not actor or not actor.is_admin:
                 return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
             group_names, team_group_map = _resolve_group_names(session)
+            # Convert team name to ID for team_group_map lookup
+            team_id = None
+            if team_filter and team_filter != "__all__":
+                teams = session.exec(select(Team).where(Team.name == team_filter)).all()
+                if teams:
+                    team_id = teams[0].id
         return gr.update(
             choices=self._build_reset_group_choices(
-                group_names, team_group_map, True, team_filter
+                group_names, team_group_map, True, team_id or team_filter
             ),
             value="__all__",
         )
@@ -771,7 +777,8 @@ class StatisticsPage(BasePage):
         if not is_admin:
             return choices
         for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
-            choices.append((tname, tid))
+            # scope key = team name (matching what appears in gap_rows["Team"])
+            choices.append((tname, tname))
         return choices
 
     def _build_reset_group_choices(self, group_names, team_group_map, is_admin, team_filter=""):
@@ -779,12 +786,19 @@ class StatisticsPage(BasePage):
         if not is_admin:
             return choices
         if team_filter and team_filter != "__all__":
-            allowed = team_group_map.get(team_filter, set())
+            # team_filter can be team UUID or team name
+            allowed = set()
+            for team_id, group_ids in team_group_map.items():
+                if team_id == team_filter:
+                    allowed.update(group_ids)
+            if not allowed:
+                # Try matching by team name via group data
+                pass  # Fall through to empty
             items = [(gid, gname) for gid, gname in group_names.items() if gid in allowed]
         else:
             items = list(group_names.items())
         for gid, gname in sorted(items, key=lambda x: x[1]):
-            choices.append((gname, gid))
+            choices.append((gname, gname))
         return choices
 
     def _get_existing_source_names(self, session) -> set[str]:
