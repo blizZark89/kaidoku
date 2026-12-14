@@ -213,8 +213,6 @@ class StatisticsPage(BasePage):
         self.on_building_ui()
 
     def on_building_ui(self):
-        self.scope_label = gr.Markdown("", elem_id="stats-scope")
-
         # ── Wissenslücken (immer offen) ──
         with gr.Accordion("Wissenslücken", open=True):
             with gr.Row():
@@ -317,7 +315,6 @@ class StatisticsPage(BasePage):
 
     def on_register_events(self):
         all_outputs = [
-            self.scope_label,
             self.gap_days,
             self.gap_csv_btn,
             self.gap_table,
@@ -702,14 +699,8 @@ class StatisticsPage(BasePage):
             )
 
             show_ua = is_privileged
-            scope_html = (
-                f"<div style='padding:8px 12px;background:#1e1e2e;border-radius:6px;"
-                f"font-weight:700;color:#f97316;font-size:16px'>{scope}</div>"
-            )
-
             # Gradio DownloadButton: bei leerem CSV ein Dummy verwenden
             return (
-                scope_html,
                 gr.update(value=gap_days if gap_days else 30),
                 gr.update(value=csv_path, visible=csv_visible),
                 gap_df,
@@ -864,7 +855,6 @@ class StatisticsPage(BasePage):
 
     def _empty_result(self):
         return (
-            "Keine Daten",
             gr.update(value=30),
             gr.update(visible=False),
             pd.DataFrame([{"Team": "-", "Dateigruppe": "-",
