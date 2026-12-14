@@ -751,6 +751,8 @@ class StatisticsPage(BasePage):
             ),
             value="__all__",
         )
+
+    def do_reset(self, user_id, reset_team, reset_group):
         if not user_id:
             return
         scope = []
