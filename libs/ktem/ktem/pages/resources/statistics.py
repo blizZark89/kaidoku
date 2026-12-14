@@ -553,7 +553,7 @@ class StatisticsPage(BasePage):
                             "Team": ", ".join(teams) if teams else "-",
                             "Dateigruppe": ", ".join(groups) if groups else "-",
                             "Frage": user_msg_text[:120] if user_msg_text else "-",
-                            "Datum": str(conv_date)[:10] if conv_date else "-",
+                            "Datum": str(conv_date)[:19] if conv_date else "-",
                             "Vorgeschlagenes Dokument": target_doc,
                         })
 
@@ -606,12 +606,22 @@ class StatisticsPage(BasePage):
                     row_groups = [g.strip() for g in row["Dateigruppe"].split(",") if g.strip() != "-"]
                     row_date = row.get("Datum", "")
                     visible = True
+                    # Konvertiere row_date zu datetime für genauen Vergleich
+                    row_dt = None
+                    if row_date and row_date != "-":
+                        try:
+                            row_dt = datetime.strptime(row_date[:19], "%Y-%m-%d %H:%M:%S")
+                        except (ValueError, TypeError):
+                            try:
+                                row_dt = datetime.fromisoformat(row_date)
+                            except (ValueError, TypeError):
+                                pass
                     for scope_key, reset_dt in reset_timestamps.items():
                         try:
-                            reset_date = datetime.fromisoformat(reset_dt).strftime("%Y-%m-%d")
+                            reset_dt_parsed = datetime.fromisoformat(reset_dt)
                         except (ValueError, TypeError):
                             continue
-                        if row_date > reset_date:
+                        if row_dt and row_dt > reset_dt_parsed:
                             continue
                         if scope_key == "__all__":
                             visible = False
@@ -629,6 +639,10 @@ class StatisticsPage(BasePage):
                 gap_rows = filtered_gap_rows
 
             gap_rows.sort(key=lambda r: r["Datum"], reverse=True)
+            # Datum in der Anzeige auf YYYY-MM-DD kürzen
+            for row in gap_rows:
+                if len(row.get("Datum", "")) > 10:
+                    row["Datum"] = row["Datum"][:10]
             gap_df = pd.DataFrame(gap_rows) if gap_rows else _df_empty(
                 ["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"]
             )
