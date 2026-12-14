@@ -277,14 +277,26 @@ class StatisticsPage(BasePage):
                 elem_classes=["csv-download-btn"]
             )
         with gr.Row():
-            self.reset_scope = gr.Dropdown(
-                label="Bereich zurücksetzen",
-                choices=[("Alle", "__all__")],
+            self.reset_team = gr.Dropdown(
+                label="Team zurücksetzen",
+                choices=[("Alle Teams", "__all__")],
                 value="__all__",
                 visible=False,
                 interactive=True,
+                scale=2,
             )
-            self.btn_reset = gr.Button("Jetzt zurücksetzen", variant="stop", visible=False)
+            self.reset_group = gr.Dropdown(
+                label="Dateigruppe zurücksetzen",
+                choices=[("Alle Gruppen", "__all__")],
+                value="__all__",
+                visible=False,
+                interactive=True,
+                scale=2,
+            )
+            self.btn_reset = gr.Button(
+                "Zurücksetzen", variant="stop", visible=False,
+                elem_classes=["reset-btn"], scale=1,
+            )
 
     def on_register_events(self):
         all_outputs = [
@@ -306,7 +318,8 @@ class StatisticsPage(BasePage):
             self.user_activity_table,
             self.filter_team,
             self.filter_user,
-            self.reset_scope,
+            self.reset_team,
+            self.reset_group,
             self.btn_reset,
         ]
 
@@ -336,7 +349,7 @@ class StatisticsPage(BasePage):
 
         self.btn_reset.click(
             self.do_reset,
-            inputs=[self._app.user_id, self.reset_scope],
+            inputs=[self._app.user_id, self.reset_team, self.reset_group],
             outputs=[],
         ).then(
             self.load_statistics,
@@ -670,7 +683,8 @@ class StatisticsPage(BasePage):
                 gr.update(visible=show_ua, value=ua_df),
                 gr.update(choices=team_choices, visible=team_visible),
                 gr.update(choices=user_choices, visible=user_visible),
-                gr.update(choices=self._build_reset_choices(team_names, group_names, is_admin), visible=is_admin),
+                gr.update(choices=self._build_reset_team_choices(team_names, is_admin), value="__all__", visible=is_admin),
+                gr.update(choices=self._build_reset_group_choices(group_names, is_admin), value="__all__", visible=is_admin),
                 gr.update(visible=is_admin),
             )
 
@@ -699,20 +713,34 @@ class StatisticsPage(BasePage):
                 s.add(Settings(user=str(user_id), setting=stg))
             s.commit()
 
-    def do_reset(self, user_id, scope_key):
-        if not user_id or not scope_key:
+    def do_reset(self, user_id, reset_team, reset_group):
+        if not user_id:
             return
-        self._save_reset_timestamp(str(user_id), scope_key)
+        scope = []
+        if reset_team and reset_team != "__all__":
+            scope.append(reset_team)
+        if reset_group and reset_group != "__all__":
+            scope.append(reset_group)
+        if not scope:
+            scope.append("__all__")
+        for key in scope:
+            self._save_reset_timestamp(str(user_id), key)
         gr.Info("Bereich zurückgesetzt. Neue Lücken werden ab jetzt erfasst.")
 
-    def _build_reset_choices(self, team_names, group_names, is_admin):
-        choices = [("Alle", "__all__")]
+    def _build_reset_team_choices(self, team_names, is_admin):
+        choices = [("Alle Teams", "__all__")]
         if not is_admin:
             return choices
         for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
-            choices.append((f"Team: {tname}", tid))
+            choices.append((tname, tid))
+        return choices
+
+    def _build_reset_group_choices(self, group_names, is_admin):
+        choices = [("Alle Gruppen", "__all__")]
+        if not is_admin:
+            return choices
         for gid, gname in sorted(group_names.items(), key=lambda x: x[1]):
-            choices.append((f"Gruppe: {gname}", gid))
+            choices.append((gname, gid))
         return choices
 
     def _get_existing_source_names(self, session) -> set[str]:
@@ -772,6 +800,7 @@ class StatisticsPage(BasePage):
             gr.update(visible=False),
             gr.update(choices=[], visible=False),
             gr.update(choices=[], visible=False),
-            gr.update(choices=[("Alle", "__all__")], visible=False),
+            gr.update(choices=[("Alle Teams", "__all__")], visible=False),
+            gr.update(choices=[("Alle Gruppen", "__all__")], visible=False),
             gr.update(visible=False),
         )

@@ -502,4 +502,13 @@ svg.markmap text {
   padding: 0 16px !important;
 }
 
+/* Reset-Button: klein, nur Textbreite */
+.reset-btn {
+  max-height: 42px !important;
+  min-width: unset !important;
+  width: fit-content !important;
+  padding: 0 12px !important;
+  align-self: flex-end !important;
+}
+
 
