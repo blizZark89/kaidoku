@@ -217,12 +217,15 @@ class StatisticsPage(BasePage):
 
         # ── Wissenslücken (immer offen) ──
         with gr.Accordion("Wissenslücken", open=True):
-            self.gap_days = gr.Dropdown(
-                label="Zeitraum",
-                choices=[("Letzte 7 Tage", 7), ("Letzte 30 Tage", 30), ("Alle", 0)],
-                value=30,
-                interactive=True,
-            )
+            with gr.Row():
+                self.gap_days = gr.Dropdown(
+                    label="Zeitraum",
+                    choices=[("Letzte 7 Tage", 7), ("Letzte 30 Tage", 30), ("Alle", 0)],
+                    value=30,
+                    interactive=True,
+                    scale=3,
+                )
+                self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1)
             self.gap_table = gr.DataFrame(
                 headers=["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"],
                 interactive=False,
@@ -289,7 +292,6 @@ class StatisticsPage(BasePage):
                 interactive=True,
             )
         with gr.Row():
-            self.btn_refresh = gr.Button("Aktualisieren", variant="primary")
             self.gap_csv_btn = gr.DownloadButton(
                 "CSV herunterladen", variant="primary", visible=False,
                 elem_classes=["csv-download-btn"]
