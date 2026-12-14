@@ -267,13 +267,12 @@ class StatisticsPage(BasePage):
             )
 
         # ── Nutzer-Aktivität (zu) ──
-        self.user_activity_section = gr.Markdown("## Nutzer-Aktivität", visible=False)
-        self.user_activity_table = gr.DataFrame(
-            headers=["Benutzer", "Fragen", "👍", "👎", "Letzte Aktivität"],
-            interactive=False,
-            label="Nutzer-Aktivität",
-            visible=False,
-        )
+        with gr.Accordion("Nutzer-Aktivität", open=False, visible=False) as self.user_activity_section:
+            self.user_activity_table = gr.DataFrame(
+                headers=["Benutzer", "Fragen", "👍", "👎", "Letzte Aktivität"],
+                interactive=False,
+                label="Nutzer-Aktivität",
+            )
 
         # ── Filter + Button ──
         with gr.Row():
@@ -296,27 +295,26 @@ class StatisticsPage(BasePage):
                 "CSV herunterladen", variant="primary", visible=False,
                 elem_classes=["csv-download-btn"]
             )
-        with gr.Row():
-            self.reset_team = gr.Dropdown(
-                label="Team zurücksetzen",
-                choices=[("Alle Teams", "__all__")],
-                value="__all__",
-                visible=False,
-                interactive=True,
-                scale=2,
-            )
-            self.reset_group = gr.Dropdown(
-                label="Dateigruppe zurücksetzen",
-                choices=[("Alle Gruppen", "__all__")],
-                value="__all__",
-                visible=False,
-                interactive=True,
-                scale=2,
-            )
-            self.btn_reset = gr.Button(
-                "Zurücksetzen", variant="stop", visible=False,
-                elem_classes=["reset-btn"], scale=1,
-            )
+        with gr.Accordion("Wissenslücken zurücksetzen", open=False, visible=False) as self.reset_section:
+            with gr.Row():
+                self.reset_team = gr.Dropdown(
+                    label="Team zurücksetzen",
+                    choices=[("Alle Teams", "__all__")],
+                    value="__all__",
+                    interactive=True,
+                    scale=2,
+                )
+                self.reset_group = gr.Dropdown(
+                    label="Dateigruppe zurücksetzen",
+                    choices=[("Alle Gruppen", "__all__")],
+                    value="__all__",
+                    interactive=True,
+                    scale=2,
+                )
+                self.btn_reset = gr.Button(
+                    "Zurücksetzen", variant="stop",
+                    elem_classes=["reset-btn"], scale=1,
+                )
 
     def on_register_events(self):
         all_outputs = [
@@ -341,6 +339,7 @@ class StatisticsPage(BasePage):
             self.reset_team,
             self.reset_group,
             self.btn_reset,
+            self.reset_section,
         ]
 
         self.btn_refresh.click(
@@ -731,6 +730,7 @@ class StatisticsPage(BasePage):
                 gr.update(choices=self._build_reset_team_choices(team_names, is_admin), value="__all__", visible=is_admin),
                 gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, filter_team), value="__all__", visible=is_admin),
                 gr.update(visible=is_admin),
+                gr.update(visible=is_admin),
             )
 
     def _load_reset_timestamps(self, user_id: str) -> dict[str, str]:
@@ -879,5 +879,6 @@ class StatisticsPage(BasePage):
             gr.update(choices=[], visible=False),
             gr.update(choices=[("Alle Teams", "__all__"), ("Ohne Team-Zuordnung", "__none__")], visible=False),
             gr.update(choices=[("Alle Gruppen", "__all__"), ("Ohne Gruppen-Zuordnung", "__none__")], visible=False),
+            gr.update(visible=False),
             gr.update(visible=False),
         )
