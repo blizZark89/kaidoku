@@ -737,9 +737,8 @@ class StatisticsPage(BasePage):
                 stg["stats_reset"] = resets
                 row.setting = stg
                 s.add(row)
-            else:
-                stg = {"stats_reset": {scope_key: now}}
-                s.add(Settings(user=str(user_id), setting=stg))
+            # Kein Settings-Eintrag vorhanden → nichts tun (wird beim ersten
+            # Einstellungen-Besuch automatisch mit Defaults angelegt)
             s.commit()
 
     def _update_reset_groups(self, user_id, team_filter):
