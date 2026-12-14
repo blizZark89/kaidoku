@@ -511,12 +511,14 @@ svg.markmap text {
   align-self: flex-end !important;
 }
 
-/* Aktualisieren-Button: kleiner */
+/* Aktualisieren-Button: gleiche Hoehe wie Dropdown */
 .refresh-btn {
-  max-height: 42px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
   min-width: unset !important;
   width: fit-content !important;
   padding: 0 12px !important;
+  align-self: flex-end !important;
 }
 
 
