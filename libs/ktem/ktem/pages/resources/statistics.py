@@ -6,7 +6,7 @@ import gradio as gr
 import pandas as pd
 from ktem.app import BasePage
 from ktem.authz import get_access_context, has_upload_access
-from ktem.db.models import Conversation, Team, User, UserAccess, engine
+from ktem.db.models import Conversation, Settings, Team, User, UserAccess, engine
 from sqlalchemy import inspect, text
 from sqlmodel import Session, select
 
@@ -276,6 +276,15 @@ class StatisticsPage(BasePage):
                 "CSV herunterladen", variant="primary", visible=False,
                 elem_classes=["csv-download-btn"]
             )
+        with gr.Row():
+            self.reset_scope = gr.Dropdown(
+                label="Bereich zurücksetzen",
+                choices=[("Alle", "__all__")],
+                value="__all__",
+                visible=False,
+                interactive=True,
+            )
+            self.btn_reset = gr.Button("Jetzt zurücksetzen", variant="stop", visible=False)
 
     def on_register_events(self):
         all_outputs = [
@@ -297,6 +306,8 @@ class StatisticsPage(BasePage):
             self.user_activity_table,
             self.filter_team,
             self.filter_user,
+            self.reset_scope,
+            self.btn_reset,
         ]
 
         self.btn_refresh.click(
@@ -318,6 +329,16 @@ class StatisticsPage(BasePage):
         )
 
         self.filter_user.change(
+            self.load_statistics,
+            inputs=[self._app.user_id, self.filter_team, self.filter_user, self.gap_days],
+            outputs=all_outputs,
+        )
+
+        self.btn_reset.click(
+            self.do_reset,
+            inputs=[self._app.user_id, self.reset_scope],
+            outputs=[],
+        ).then(
             self.load_statistics,
             inputs=[self._app.user_id, self.filter_team, self.filter_user, self.gap_days],
             outputs=all_outputs,
@@ -396,6 +417,9 @@ class StatisticsPage(BasePage):
             cutoff = None
             if gap_days and gap_days > 0:
                 cutoff = datetime.utcnow() - timedelta(days=gap_days)
+
+            # Reset-Zeitstempel laden
+            reset_timestamps = self._load_reset_timestamps(str(user_id)) if user_id else {}
 
             for c in all_convs:
                 ds = c.data_source or {}
@@ -537,7 +561,31 @@ class StatisticsPage(BasePage):
             def _df_empty(cols, placeholder="-"):
                 return pd.DataFrame([{c: placeholder for c in cols}])
 
-            # Wissenslücken-Tabelle
+            # Wissenslücken-Tabelle: Reset-Filter anwenden
+            if reset_timestamps:
+                filtered_gap_rows = []
+                for row in gap_rows:
+                    row_teams = [t.strip() for t in row["Team"].split(",") if t.strip() != "-"]
+                    row_groups = [g.strip() for g in row["Dateigruppe"].split(",") if g.strip() != "-"]
+                    row_date = row.get("Datum", "")
+                    visible = True
+                    for scope_key, reset_dt in reset_timestamps.items():
+                        try:
+                            reset_date = datetime.fromisoformat(reset_dt).strftime("%Y-%m-%d")
+                        except (ValueError, TypeError):
+                            continue
+                        if row_date > reset_date:
+                            continue
+                        if scope_key == "__all__":
+                            visible = False
+                            break
+                        if scope_key in row_teams or scope_key in row_groups:
+                            visible = False
+                            break
+                    if visible:
+                        filtered_gap_rows.append(row)
+                gap_rows = filtered_gap_rows
+
             gap_rows.sort(key=lambda r: r["Datum"], reverse=True)
             gap_df = pd.DataFrame(gap_rows) if gap_rows else _df_empty(
                 ["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"]
@@ -622,7 +670,50 @@ class StatisticsPage(BasePage):
                 gr.update(visible=show_ua, value=ua_df),
                 gr.update(choices=team_choices, visible=team_visible),
                 gr.update(choices=user_choices, visible=user_visible),
+                gr.update(choices=self._build_reset_choices(team_names, group_names, is_admin), visible=is_admin),
+                gr.update(visible=is_admin),
             )
+
+    def _load_reset_timestamps(self, user_id: str) -> dict[str, str]:
+        """Lädt die Reset-Zeitstempel aus der Settings-Tabelle."""
+        with Session(engine) as s:
+            row = s.exec(select(Settings).where(Settings.user == str(user_id))).first()
+            if row and row.setting:
+                return row.setting.get("stats_reset", {})
+        return {}
+
+    def _save_reset_timestamp(self, user_id: str, scope_key: str):
+        """Speichert einen Reset-Zeitstempel für einen Bereich."""
+        now = datetime.utcnow().isoformat()
+        with Session(engine) as s:
+            row = s.exec(select(Settings).where(Settings.user == str(user_id))).first()
+            if row:
+                stg = dict(row.setting or {})
+                resets = dict(stg.get("stats_reset", {}))
+                resets[scope_key] = now
+                stg["stats_reset"] = resets
+                row.setting = stg
+                s.add(row)
+            else:
+                stg = {"stats_reset": {scope_key: now}}
+                s.add(Settings(user=str(user_id), setting=stg))
+            s.commit()
+
+    def do_reset(self, user_id, scope_key):
+        if not user_id or not scope_key:
+            return
+        self._save_reset_timestamp(str(user_id), scope_key)
+        gr.Info("Bereich zurückgesetzt. Neue Lücken werden ab jetzt erfasst.")
+
+    def _build_reset_choices(self, team_names, group_names, is_admin):
+        choices = [("Alle", "__all__")]
+        if not is_admin:
+            return choices
+        for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
+            choices.append((f"Team: {tname}", tid))
+        for gid, gname in sorted(group_names.items(), key=lambda x: x[1]):
+            choices.append((f"Gruppe: {gname}", gid))
+        return choices
 
     def _get_existing_source_names(self, session) -> set[str]:
         inspector = inspect(session.connection())
@@ -681,4 +772,6 @@ class StatisticsPage(BasePage):
             gr.update(visible=False),
             gr.update(choices=[], visible=False),
             gr.update(choices=[], visible=False),
+            gr.update(choices=[("Alle", "__all__")], visible=False),
+            gr.update(visible=False),
         )
