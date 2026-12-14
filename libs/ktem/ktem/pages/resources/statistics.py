@@ -21,20 +21,38 @@ def _resolve_team_names(session: Session) -> dict[str, str]:
     return {t.id: t.name for t in teams}
 
 
-def _resolve_group_names(session: Session) -> dict[str, str]:
-    """Map group IDs to group names from the database."""
-    mapping = {}
+def _resolve_group_names(session: Session) -> tuple[dict[str, str], dict[str, set[str]]]:
+    """Map group IDs to group names, and team IDs to their groups.
+
+    Returns (group_id→name, team_id→set[group_id]).
+    """
+    name_map: dict[str, str] = {}
+    team_group_map: dict[str, set[str]] = {}
+    team_id_to_name = {t.id: t.name for t in session.exec(select(Team)).all()}
     inspector = inspect(session.connection())
     for tname in inspector.get_table_names():
-        # index__1__group oder index__N__group
         if "__group" in tname and "index__" in tname:
             try:
-                rows = session.exec(text(f'SELECT id, name FROM "{tname}"')).all()
-                for (gid, name) in rows:
-                    mapping[str(gid)] = name
+                rows = session.exec(
+                    text(f'SELECT id, name, data FROM "{tname}"')
+                ).all()
+                for (gid, name, data) in rows:
+                    name_map[str(gid)] = name
+                    if data:
+                        import json
+                        try:
+                            d = json.loads(data) if isinstance(data, str) else data
+                            team_ids = d.get("team_ids", [])
+                            for tid in team_ids:
+                                tid_str = str(tid)
+                                if tid_str not in team_group_map:
+                                    team_group_map[tid_str] = set()
+                                team_group_map[tid_str].add(str(gid))
+                        except (json.JSONDecodeError, TypeError):
+                            pass
             except Exception:
                 continue
-    return mapping
+    return name_map, team_group_map
 
 
 def _visible_user_ids(session: Session, actor) -> set[str]:
@@ -347,6 +365,12 @@ class StatisticsPage(BasePage):
             outputs=all_outputs,
         )
 
+        self.reset_team.change(
+            self._update_reset_groups,
+            inputs=[self._app.user_id, self.reset_team],
+            outputs=[self.reset_group],
+        )
+
         self.btn_reset.click(
             self.do_reset,
             inputs=[self._app.user_id, self.reset_team, self.reset_group],
@@ -367,7 +391,7 @@ class StatisticsPage(BasePage):
             scope = _scope_label(actor)
             names = _resolve_user_names(session)
             team_names = _resolve_team_names(session)
-            group_names = _resolve_group_names(session)
+            group_names, team_group_map = _resolve_group_names(session)
 
             # ── Dropdown-Choices ──
             if actor.is_admin:
@@ -684,7 +708,7 @@ class StatisticsPage(BasePage):
                 gr.update(choices=team_choices, visible=team_visible),
                 gr.update(choices=user_choices, visible=user_visible),
                 gr.update(choices=self._build_reset_team_choices(team_names, is_admin), value="__all__", visible=is_admin),
-                gr.update(choices=self._build_reset_group_choices(group_names, is_admin), value="__all__", visible=is_admin),
+                gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, filter_team), value="__all__", visible=is_admin),
                 gr.update(visible=is_admin),
             )
 
@@ -713,7 +737,20 @@ class StatisticsPage(BasePage):
                 s.add(Settings(user=str(user_id), setting=stg))
             s.commit()
 
-    def do_reset(self, user_id, reset_team, reset_group):
+    def _update_reset_groups(self, user_id, team_filter):
+        if not user_id:
+            return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
+        with Session(engine) as session:
+            actor = get_access_context(session, user_id)
+            if not actor or not actor.is_admin:
+                return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
+            group_names, team_group_map = _resolve_group_names(session)
+        return gr.update(
+            choices=self._build_reset_group_choices(
+                group_names, team_group_map, True, team_filter
+            ),
+            value="__all__",
+        )
         if not user_id:
             return
         scope = []
@@ -735,11 +772,16 @@ class StatisticsPage(BasePage):
             choices.append((tname, tid))
         return choices
 
-    def _build_reset_group_choices(self, group_names, is_admin):
+    def _build_reset_group_choices(self, group_names, team_group_map, is_admin, team_filter=""):
         choices = [("Alle Gruppen", "__all__")]
         if not is_admin:
             return choices
-        for gid, gname in sorted(group_names.items(), key=lambda x: x[1]):
+        if team_filter and team_filter != "__all__":
+            allowed = team_group_map.get(team_filter, set())
+            items = [(gid, gname) for gid, gname in group_names.items() if gid in allowed]
+        else:
+            items = list(group_names.items())
+        for gid, gname in sorted(items, key=lambda x: x[1]):
             choices.append((gname, gid))
         return choices
 
