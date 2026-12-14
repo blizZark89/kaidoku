@@ -492,7 +492,7 @@ class StatisticsPage(BasePage):
                             "Team": ", ".join(teams) if teams else "-",
                             "Dateigruppe": ", ".join(groups) if groups else "-",
                             "Frage": user_msg_text[:120] if user_msg_text else "-",
-                            "Datum": str(conv_date)[:16] if conv_date else "-",
+                            "Datum": str(conv_date)[:10] if conv_date else "-",
                             "Vorgeschlagenes Dokument": target_doc,
                         })
 
