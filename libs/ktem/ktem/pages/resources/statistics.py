@@ -274,22 +274,21 @@ class StatisticsPage(BasePage):
                 label="Nutzer-Aktivität",
             )
 
-        # ── Filter + Button ──
-        with gr.Row():
-            self.filter_team = gr.Dropdown(
-                label="Team filtern",
-                choices=[],
-                value=None,
-                visible=False,
-                interactive=True,
-            )
-            self.filter_user = gr.Dropdown(
-                label="Nutzer filtern",
-                choices=[],
-                value=None,
-                visible=False,
-                interactive=True,
-            )
+        # ── Filter ──
+        with gr.Accordion("Filter", open=False, visible=False) as self.filter_section:
+            with gr.Row():
+                self.filter_team = gr.Dropdown(
+                    label="Team filtern",
+                    choices=[],
+                    value=None,
+                    interactive=True,
+                )
+                self.filter_user = gr.Dropdown(
+                    label="Nutzer filtern",
+                    choices=[],
+                    value=None,
+                    interactive=True,
+                )
         with gr.Row():
             self.gap_csv_btn = gr.DownloadButton(
                 "CSV herunterladen", variant="primary", visible=False,
@@ -336,6 +335,7 @@ class StatisticsPage(BasePage):
             self.user_activity_table,
             self.filter_team,
             self.filter_user,
+            self.filter_section,
             self.reset_team,
             self.reset_group,
             self.btn_reset,
@@ -727,6 +727,7 @@ class StatisticsPage(BasePage):
                 gr.update(visible=show_ua, value=ua_df),
                 gr.update(choices=team_choices, visible=team_visible),
                 gr.update(choices=user_choices, visible=user_visible),
+                gr.update(visible=is_privileged),
                 gr.update(choices=self._build_reset_team_choices(team_names, is_admin), value="__all__", visible=is_admin),
                 gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, filter_team), value="__all__", visible=is_admin),
                 gr.update(visible=is_admin),
@@ -877,6 +878,7 @@ class StatisticsPage(BasePage):
             gr.update(visible=False),
             gr.update(choices=[], visible=False),
             gr.update(choices=[], visible=False),
+            gr.update(visible=False),
             gr.update(choices=[("Alle Teams", "__all__"), ("Ohne Team-Zuordnung", "__none__")], visible=False),
             gr.update(choices=[("Alle Gruppen", "__all__"), ("Ohne Gruppen-Zuordnung", "__none__")], visible=False),
             gr.update(visible=False),
