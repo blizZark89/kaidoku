@@ -616,6 +616,11 @@ class StatisticsPage(BasePage):
                         if scope_key == "__all__":
                             visible = False
                             break
+                        if scope_key == "__none__":
+                            if (not row_teams or row_teams == ["-"]) and (not row_groups or row_groups == ["-"]):
+                                visible = False
+                                break
+                            continue
                         if scope_key in row_teams or scope_key in row_groups:
                             visible = False
                             break
@@ -773,16 +778,15 @@ class StatisticsPage(BasePage):
         gr.Info("Bereich zurückgesetzt. Neue Lücken werden ab jetzt erfasst.")
 
     def _build_reset_team_choices(self, team_names, is_admin):
-        choices = [("Alle Teams", "__all__")]
+        choices = [("Alle Teams", "__all__"), ("Ohne Team-Zuordnung", "__none__")]
         if not is_admin:
             return choices
         for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
-            # scope key = team name (matching what appears in gap_rows["Team"])
             choices.append((tname, tname))
         return choices
 
     def _build_reset_group_choices(self, group_names, team_group_map, is_admin, team_filter=""):
-        choices = [("Alle Gruppen", "__all__")]
+        choices = [("Alle Gruppen", "__all__"), ("Ohne Gruppen-Zuordnung", "__none__")]
         if not is_admin:
             return choices
         if team_filter and team_filter != "__all__":
@@ -858,7 +862,7 @@ class StatisticsPage(BasePage):
             gr.update(visible=False),
             gr.update(choices=[], visible=False),
             gr.update(choices=[], visible=False),
-            gr.update(choices=[("Alle Teams", "__all__")], visible=False),
-            gr.update(choices=[("Alle Gruppen", "__all__")], visible=False),
+            gr.update(choices=[("Alle Teams", "__all__"), ("Ohne Team-Zuordnung", "__none__")], visible=False),
+            gr.update(choices=[("Alle Gruppen", "__all__"), ("Ohne Gruppen-Zuordnung", "__none__")], visible=False),
             gr.update(visible=False),
         )
