@@ -23,7 +23,7 @@ from ktem.authz import (
     team_exists,
     upsert_user_access,
 )
-from ktem.db.models import Team, User, UserAccess, engine
+from ktem.db.models import Settings, Team, User, UserAccess, engine
 from sqlalchemy import inspect, text
 from sqlmodel import Session, select
 from theflow.settings import settings as flowsettings
@@ -261,6 +261,7 @@ class UserManagement(BasePage):
 
             with gr.Group(visible=False) as self._selected_panel:
                 self.selected_user_id = gr.State(value=-1)
+                self.email_edit = gr.Textbox(label="E-Mail (für Wissenslücken-Report)", placeholder="benutzer@beispiel.de")
                 self.usn_edit = gr.Textbox(label="Benutzername")
                 with gr.Row():
                     self.pwd_edit = gr.Textbox(label="Passwort ändern", type="password")
@@ -299,6 +300,7 @@ class UserManagement(BasePage):
                 self.btn_close = gr.Button("Schließen")
 
         with gr.Tab(label="Benutzer anlegen"):
+            self.email_new = gr.Textbox(label="E-Mail (für Wissenslücken-Report)", placeholder="benutzer@beispiel.de", interactive=True)
             self.usn_new = gr.Textbox(label="Benutzername", interactive=True)
             self.pwd_new = gr.Textbox(label="Passwort", type="password", interactive=True)
             self.pwd_cnf_new = gr.Textbox(
@@ -362,6 +364,7 @@ class UserManagement(BasePage):
                 self.default_team_new,
                 self.can_read_new,
                 self.can_upload_new,
+                self.email_new,
             ],
             outputs=[self.usn_new, self.pwd_new, self.pwd_cnf_new],
         ).then(
@@ -399,6 +402,7 @@ class UserManagement(BasePage):
                 self.btn_delete,
                 self.btn_delete_yes,
                 self.btn_delete_no,
+                self.email_edit,
                 self.usn_edit,
                 self.pwd_edit,
                 self.pwd_cnf_edit,
@@ -448,6 +452,7 @@ class UserManagement(BasePage):
                 self.usn_edit,
                 self.pwd_edit,
                 self.pwd_cnf_edit,
+                self.email_edit,
                 self.role_edit,
                 self.team_edit,
                 self.default_team_edit,
@@ -567,6 +572,7 @@ class UserManagement(BasePage):
         default_team_id,
         can_read,
         can_upload,
+        email="",
     ):
         team_ids = team_ids or []
         errors = validate_username(usn)
@@ -649,6 +655,19 @@ class UserManagement(BasePage):
                 default_team_id=normalized_default_team_id,
                 created_by=actor.user.id,
             )
+            # E-Mail in Settings speichern
+            if email and email.strip():
+                stmt = select(Settings).where(Settings.user == user.id)
+                stg_row = session.exec(stmt).first()
+                if not stg_row:
+                    stg_row = Settings(user=user.id, setting={})
+                    session.add(stg_row)
+                    session.commit()
+                stg = dict(stg_row.setting or {})
+                stg["user_email"] = email.strip()
+                stg_row.setting = stg
+                session.add(stg_row)
+                session.commit()
 
             gr.Info(f'Benutzer "{usn}" erfolgreich erstellt')
             return "", "", ""
@@ -734,6 +753,7 @@ class UserManagement(BasePage):
                 gr.update(value=""),
                 gr.update(value=""),
                 gr.update(value=""),
+                gr.update(value=""),
                 gr.update(value=ROLE_USER),
                 gr.update(value=[], choices=[]),
                 gr.update(value="", choices=[("Kein Standardteam", "")]),
@@ -754,6 +774,7 @@ class UserManagement(BasePage):
                     gr.update(visible=True),
                     gr.update(visible=False),
                     gr.update(visible=False),
+                    gr.update(value=""),  # email_edit
                     gr.update(value=""),
                     gr.update(value=""),
                     gr.update(value=""),
@@ -764,12 +785,20 @@ class UserManagement(BasePage):
                     gr.update(value=False),
                 )
 
+            # E-Mail aus Settings laden
+            email_value = ""
+            from ktem.db.models import Settings as _Settings
+            settings_row = session.exec(select(_Settings).where(_Settings.user == selected_user_id)).first()
+            if settings_row and settings_row.setting:
+                email_value = settings_row.setting.get("user_email", "")
+
             return (
                 gr.update(visible=True),
                 gr.update(visible=True),
                 gr.update(visible=True),
                 gr.update(visible=False),
                 gr.update(visible=False),
+                gr.update(value=email_value),
                 gr.update(value=user.username),
                 gr.update(value=""),
                 gr.update(value=""),
@@ -798,6 +827,7 @@ class UserManagement(BasePage):
         default_team_id,
         can_read,
         can_upload,
+        email="",
     ):
         team_ids = team_ids or []
         errors = validate_username(usn)
@@ -896,6 +926,16 @@ class UserManagement(BasePage):
                 can_upload=can_upload_norm,
                 default_team_id=normalized_default_team_id,
             )
+            # E-Mail in Settings speichern
+            if email and email.strip():
+                stmt = select(Settings).where(Settings.user == target_user.id)
+                stg_row = session.exec(stmt).first()
+                if stg_row:
+                    stg = dict(stg_row.setting or {})
+                    stg["user_email"] = email.strip()
+                    stg_row.setting = stg
+                    session.add(stg_row)
+                    session.commit()
             gr.Info(f'Benutzer "{usn}" erfolgreich aktualisiert')
             return "", ""
 

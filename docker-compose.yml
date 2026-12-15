@@ -20,6 +20,11 @@ services:
       USER_GROUPS: kaidoku-users
       UPLOAD_ALLOWED_GROUPS: kaidoku-upload
       ACCESS_DENIED_GROUPS: ""
+      KH_SMTP_HOST: ${KH_SMTP_HOST:-}
+      KH_SMTP_PORT: ${KH_SMTP_PORT:-587}
+      KH_SMTP_USER: ${KH_SMTP_USER:-}
+      KH_SMTP_PASSWORD: ${KH_SMTP_PASSWORD:-}
+      KH_SMTP_SENDER: ${KH_SMTP_SENDER:-}
     ports:
       - "7860:7860"
     volumes:
