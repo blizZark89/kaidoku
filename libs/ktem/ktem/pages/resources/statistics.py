@@ -318,19 +318,26 @@ class StatisticsPage(BasePage):
         # ── Mail-Versand (nur Admin) ──
         with gr.Accordion("Mail-Versand", open=False, visible=False) as self.mail_section:
             with gr.Row():
+                self.mail_user = gr.Dropdown(
+                    label="Benutzer",
+                    choices=[("Alle Benutzer", "__all__")],
+                    value="__all__",
+                    interactive=True,
+                    scale=1,
+                )
                 self.mail_team = gr.Dropdown(
-                    label="Team (Empfänger)",
+                    label="Team",
                     choices=[("Alle Teams", "__all__")],
                     value="__all__",
                     interactive=True,
-                    scale=2,
+                    scale=1,
                 )
                 self.mail_group = gr.Dropdown(
-                    label="Dateigruppe (Empfänger)",
+                    label="Dateigruppe",
                     choices=[("Alle Gruppen", "__all__")],
                     value="__all__",
                     interactive=True,
-                    scale=2,
+                    scale=1,
                 )
             with gr.Row():
                 self.mail_interval = gr.Dropdown(
@@ -373,6 +380,7 @@ class StatisticsPage(BasePage):
             self.btn_reset,
             self.reset_section,
             self.mail_section,
+            self.mail_user,
             self.mail_team,
             self.mail_group,
             self.mail_interval,
@@ -411,26 +419,35 @@ class StatisticsPage(BasePage):
 
         self.btn_mail_test.click(
             self.send_mail_test,
-            inputs=[self._app.user_id, self.mail_team, self.mail_group],
+            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
             outputs=[],
         )
         self.btn_mail_send.click(
             self.send_mail_now,
-            inputs=[self._app.user_id, self.mail_team, self.mail_group],
+            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
             outputs=[],
+        )
+        self.mail_user.change(
+            self._update_mail_teams,
+            inputs=[self._app.user_id, self.mail_user],
+            outputs=[self.mail_team, self.mail_group],
+        ).then(
+            self._refresh_mail_recipients,
+            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
+            outputs=[self.mail_recipient_table],
         )
         self.mail_team.change(
             self._update_mail_groups,
-            inputs=[self._app.user_id, self.mail_team],
+            inputs=[self._app.user_id, self.mail_user, self.mail_team],
             outputs=[self.mail_group],
         ).then(
             self._refresh_mail_recipients,
-            inputs=[self._app.user_id, self.mail_team, self.mail_group],
+            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
             outputs=[self.mail_recipient_table],
         )
         self.mail_group.change(
             self._refresh_mail_recipients,
-            inputs=[self._app.user_id, self.mail_team, self.mail_group],
+            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
             outputs=[self.mail_recipient_table],
         )
 
@@ -790,10 +807,11 @@ class StatisticsPage(BasePage):
                 gr.update(visible=is_admin),
                 gr.update(visible=is_admin),
                 gr.update(visible=is_admin),
-                gr.update(choices=self._build_reset_team_choices(team_names, is_admin), value="__all__", visible=is_admin),
-                gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, None), value="__all__", visible=is_admin),
+                gr.update(choices=self._build_mail_user_choices(session, names, is_admin), value="__all__", visible=is_admin),
+                gr.update(choices=[("Alle Teams", "__all__")], value="__all__", visible=is_admin),
+                gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__", visible=is_admin),
                 gr.update(value=mail_settings.get("interval", "off"), visible=is_admin),
-                self._build_mail_recipient_rows(session, None, None),
+                self._build_mail_recipient_rows(session, "__all__", "__all__", "__all__"),
             )
 
     def _load_reset_timestamps(self, user_id: str) -> dict[str, str]:
@@ -943,11 +961,16 @@ class StatisticsPage(BasePage):
                 s.add(row)
                 s.commit()
 
-    def _resolve_mail_recipients(self, session, team_filter: str, group_filter: str) -> list[str]:
-        """Ermittelt die E-Mail-Empfänger basierend auf Team-/Gruppen-Auswahl."""
+    def _resolve_mail_recipients(self, session, user_filter: str, team_filter: str, group_filter: str) -> list[str]:
+        """Ermittelt die E-Mail-Empfänger basierend auf Benutzer-/Team-/Gruppen-Auswahl."""
         recipients = []
         users = session.exec(select(User)).all()
+        group_names, team_group_map = _resolve_group_names(session)
         for u in users:
+            # Benutzer-Filter
+            if user_filter and user_filter != "__all__":
+                if u.id != user_filter:
+                    continue
             # E-Mail aus Settings laden
             stmt = select(Settings).where(Settings.user == u.id)
             settings_row = session.exec(stmt).first()
@@ -963,29 +986,59 @@ class StatisticsPage(BasePage):
                 ).first()
                 if not ua or team_filter not in (ua.team_id or ""):
                     continue
-            # Prüfe Gruppen-Zugehörigkeit (über Conversations des Users)
+            # Prüfe Gruppen-Zugehörigkeit
             if group_filter and group_filter != "__all__":
-                convs = session.exec(
-                    select(Conversation).where(Conversation.user == u.id)
-                ).all()
-                in_group = False
-                for c in convs:
-                    ds = c.data_source or {}
-                    selected_info = _extract_selected_data(ds)
-                    for sd in selected_info.values():
-                        gf = sd.get("group_filter", [])
-                        if group_filter in [str(g) for g in gf]:
-                            in_group = True
-                            break
-                    if in_group:
-                        break
-                if not in_group:
+                user_groups = self._get_user_groups(session, u.id, group_names, team_group_map)
+                if group_filter not in user_groups:
                     continue
             if user_email not in recipients:
                 recipients.append(user_email)
         return recipients
 
-    def _update_mail_groups(self, user_id, team_filter):
+    def _get_user_teams(self, session, user_id: str) -> list[str]:
+        """Ermittelt die Teams eines Benutzers."""
+        ua = session.exec(select(UserAccess).where(UserAccess.user_id == user_id)).first()
+        if not ua or not ua.team_id:
+            return []
+        return [tid for tid in ua.team_id.split("|") if tid]
+
+    def _get_user_groups(self, session, user_id: str, group_names: dict, team_group_map: dict) -> set[str]:
+        """Ermittelt die Gruppen eines Benutzers via Conversations."""
+        convs = session.exec(select(Conversation).where(Conversation.user == user_id)).all()
+        user_groups = set()
+        for c in convs:
+            ds = c.data_source or {}
+            selected_info = _extract_selected_data(ds)
+            for sd in selected_info.values():
+                gf = sd.get("group_filter", [])
+                for g in gf:
+                    gname = group_names.get(str(g), str(g))
+                    user_groups.add(gname)
+        return user_groups
+
+    def _update_mail_teams(self, user_id, mail_user):
+        """Kaskadiert: Benutzer → Teams → Gruppen."""
+        if not user_id:
+            return gr.update(choices=[("Alle Teams", "__all__")], value="__all__"), gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
+        with Session(engine) as session:
+            actor = get_access_context(session, user_id)
+            if not actor or not actor.is_admin:
+                return gr.update(choices=[("Alle Teams", "__all__")], value="__all__"), gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
+            team_names = _resolve_team_names(session)
+            if mail_user and mail_user != "__all__":
+                user_team_ids = self._get_user_teams(session, mail_user)
+                team_choices = [("Alle Teams", "__all__")]
+                for tid in user_team_ids:
+                    tname = team_names.get(tid, tid)
+                    team_choices.append((tname, tname))
+            else:
+                team_choices = [("Alle Teams", "__all__")]
+                for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
+                    team_choices.append((tname, tname))
+        return gr.update(choices=team_choices, value="__all__"), gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
+
+    def _update_mail_groups(self, user_id, mail_user, team_filter):
+        """Kaskadiert: Team → Gruppen (mit Benutzer-Filter)."""
         if not user_id:
             return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
         with Session(engine) as session:
@@ -998,70 +1051,96 @@ class StatisticsPage(BasePage):
                 teams = session.exec(select(Team).where(Team.name == team_filter)).all()
                 if teams:
                     team_id = teams[0].id
-        return gr.update(
-            choices=self._build_reset_group_choices(group_names, team_group_map, True, team_id or team_filter),
-            value="__all__",
-        )
+            choices = [("Alle Gruppen", "__all__")]
+            if team_id:
+                allowed = set()
+                for tid, group_ids in team_group_map.items():
+                    if tid == team_id:
+                        allowed.update(group_ids)
+                items = [(gid, gname) for gid, gname in group_names.items() if gid in allowed]
+            else:
+                items = list(group_names.items())
+            # Wenn Benutzer ausgewählt, nur dessen Gruppen zeigen
+            if mail_user and mail_user != "__all__":
+                user_groups = self._get_user_groups(session, mail_user, group_names, team_group_map)
+                items = [(gid, gname) for gid, gname in items if gname in user_groups]
+            for gid, gname in sorted(items, key=lambda x: x[1]):
+                choices.append((gname, gname))
+        return gr.update(choices=choices, value="__all__")
 
-    def _build_mail_recipient_rows(self, session, team_filter: str, group_filter: str) -> pd.DataFrame:
-        """Baut die Empfänger-Tabelle mit Benutzer, Team, Gruppe, E-Mail."""
-        rows = []
+    def _build_mail_user_choices(self, session, names: dict, is_admin: bool) -> list:
+        """Baut die Benutzer-Auswahl: nur Benutzer mit E-Mail."""
+        choices = [("Alle Benutzer", "__all__")]
+        if not is_admin:
+            return choices
         users = session.exec(select(User)).all()
-        team_names = _resolve_team_names(session)
-        group_names, _ = _resolve_group_names(session)
-        for u in users:
+        for u in sorted(users, key=lambda x: x.username.lower()):
             stmt = select(Settings).where(Settings.user == u.id)
             settings_row = session.exec(stmt).first()
             user_email = ""
             if settings_row and settings_row.setting:
                 user_email = settings_row.setting.get("user_email", "").strip()
+            if user_email:
+                choices.append((u.username, u.id))
+        return choices
+
+    def _build_mail_recipient_rows(self, session, user_filter: str, team_filter: str, group_filter: str) -> pd.DataFrame:
+        """Baut die Empfänger-Tabelle: Benutzer → Team → Gruppe → E-Mail."""
+        rows = []
+        team_names = _resolve_team_names(session)
+        group_names, team_group_map = _resolve_group_names(session)
+        users = session.exec(select(User)).all()
+        for u in users:
+            # Benutzer-Filter
+            if user_filter and user_filter != "__all__":
+                if u.id != user_filter:
+                    continue
+            # E-Mail aus Settings
+            stmt = select(Settings).where(Settings.user == u.id)
+            settings_row = session.exec(stmt).first()
+            user_email = ""
+            if settings_row and settings_row.setting:
+                user_email = settings_row.setting.get("user_email", "").strip()
+            if not user_email:
+                continue
             # Team ermitteln
             ua = session.exec(select(UserAccess).where(UserAccess.user_id == u.id)).first()
             team_label = "-"
+            user_team_ids = []
             if ua and ua.team_id:
-                tids = ua.team_id.split("|") if isinstance(ua.team_id, str) else [ua.team_id]
-                team_labels = [team_names.get(tid, tid) for tid in tids if tid]
+                user_team_ids = ua.team_id.split("|") if isinstance(ua.team_id, str) else [ua.team_id]
+                team_labels = [team_names.get(tid, tid) for tid in user_team_ids if tid]
                 team_label = ", ".join(team_labels) if team_labels else "-"
             # Team-Filter
             if team_filter and team_filter != "__all__":
-                if not ua or team_filter not in (ua.team_id or ""):
+                if team_filter not in user_team_ids:
                     continue
-            # Gruppen ermitteln (aus Conversations)
-            convs = session.exec(select(Conversation).where(Conversation.user == u.id)).all()
-            user_groups = set()
-            for c in convs:
-                ds = c.data_source or {}
-                selected_info = _extract_selected_data(ds)
-                for sd in selected_info.values():
-                    gf = sd.get("group_filter", [])
-                    for g in gf:
-                        gname = group_names.get(str(g), str(g))
-                        user_groups.add(gname)
+            # Gruppen ermitteln
+            user_groups = self._get_user_groups(session, u.id, group_names, team_group_map)
             group_label = ", ".join(sorted(user_groups)) if user_groups else "-"
             # Gruppen-Filter
             if group_filter and group_filter != "__all__":
-                if group_filter not in [str(g) for g in user_groups]:
+                if group_filter not in user_groups:
                     continue
             rows.append({
                 "Benutzer": u.username,
                 "Team": team_label,
                 "Dateigruppe": group_label,
-                "E-Mail": user_email or "-",
+                "E-Mail": user_email,
             })
         if not rows:
-            return pd.DataFrame([{"Benutzer": "-", "Team": "-", "Dateigruppe": "-", "E-Mail": "Keine E-Mails hinterlegt"}])
-        # Benutzer ohne E-Mail nach unten, mit E-Mail nach oben
-        rows.sort(key=lambda r: (0 if r["E-Mail"] != "-" else 1, r["Benutzer"]))
+            return pd.DataFrame([{"Benutzer": "-", "Team": "-", "Dateigruppe": "-", "E-Mail": "Keine Empfänger mit E-Mail"}])
+        rows.sort(key=lambda r: r["Benutzer"])
         return pd.DataFrame(rows)
 
-    def _refresh_mail_recipients(self, user_id, mail_team, mail_group):
+    def _refresh_mail_recipients(self, user_id, mail_user, mail_team, mail_group):
         """Aktualisiert die Empfänger-Tabelle."""
         if not user_id:
             return pd.DataFrame([{"Benutzer": "-", "Team": "-", "Dateigruppe": "-", "E-Mail": "-"}])
         with Session(engine) as session:
-            return self._build_mail_recipient_rows(session, mail_team, mail_group)
+            return self._build_mail_recipient_rows(session, mail_user, mail_team, mail_group)
 
-    def send_mail_test(self, user_id, mail_team, mail_group):
+    def send_mail_test(self, user_id, mail_user, mail_team, mail_group):
         """Sendet eine Test-Mail an die ausgewählten Empfänger."""
         if not user_id:
             gr.Warning("Nicht eingeloggt.")
@@ -1075,7 +1154,7 @@ class StatisticsPage(BasePage):
             gr.Warning("SMTP nicht konfiguriert (KH_SMTP_HOST, _USER, _PASSWORD in .env).")
             return
         with Session(engine) as session:
-            recipients = self._resolve_mail_recipients(session, mail_team, mail_group)
+            recipients = self._resolve_mail_recipients(session, mail_user, mail_team, mail_group)
         if not recipients:
             gr.Warning("Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden. E-Mails können in der Benutzerverwaltung hinterlegt werden.")
             return
@@ -1093,7 +1172,7 @@ class StatisticsPage(BasePage):
         except Exception as e:
             gr.Warning(f"Fehler beim Senden: {e}")
 
-    def send_mail_now(self, user_id, mail_team, mail_group):
+    def send_mail_now(self, user_id, mail_user, mail_team, mail_group):
         """Sendet den aktuellen Wissenslücken-Report per Mail."""
         if not user_id:
             gr.Warning("Nicht eingeloggt.")
@@ -1111,7 +1190,7 @@ class StatisticsPage(BasePage):
             if not actor or not actor.is_admin:
                 gr.Warning("Nur für Admin.")
                 return
-            recipients = self._resolve_mail_recipients(session, mail_team, mail_group)
+            recipients = self._resolve_mail_recipients(session, mail_user, mail_team, mail_group)
             if not recipients:
                 gr.Warning("Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden. E-Mails können in der Benutzerverwaltung hinterlegt werden.")
                 return
@@ -1211,7 +1290,7 @@ class StatisticsPage(BasePage):
             gr.update(choices=[("Alle Gruppen", "__all__"), ("Ohne Gruppen-Zuordnung", "__none__")], visible=False),
             gr.update(visible=False),
             gr.update(visible=False),
-            gr.update(visible=False),
+            gr.update(choices=[("Alle Benutzer", "__all__")], visible=False),
             gr.update(choices=[("Alle Teams", "__all__")], visible=False),
             gr.update(choices=[("Alle Gruppen", "__all__")], visible=False),
             gr.update(value="off", visible=False),
