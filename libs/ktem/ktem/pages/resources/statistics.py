@@ -732,6 +732,8 @@ class StatisticsPage(BasePage):
             )
 
             show_ua = is_privileged
+            # Mail-Settings laden
+            mail_settings = self._load_mail_settings(str(user_id)) if user_id else {}
             # Gradio DownloadButton: bei leerem CSV ein Dummy verwenden
             return (
                 gr.update(value=gap_days if gap_days else 30),
