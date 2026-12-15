@@ -342,6 +342,11 @@ class StatisticsPage(BasePage):
                 )
                 self.btn_mail_test = gr.Button("Test-Mail senden", variant="secondary", elem_classes=["mail-btn"])
                 self.btn_mail_send = gr.Button("Jetzt senden", variant="primary", elem_classes=["mail-btn"])
+            self.mail_recipient_table = gr.DataFrame(
+                headers=["Benutzer", "Team", "Dateigruppe", "E-Mail"],
+                interactive=False,
+                label="Empfänger (Benutzer mit hinterlegter E-Mail)",
+            )
 
     def on_register_events(self):
         all_outputs = [
@@ -371,6 +376,7 @@ class StatisticsPage(BasePage):
             self.mail_team,
             self.mail_group,
             self.mail_interval,
+            self.mail_recipient_table,
         ]
 
         self.btn_refresh.click(
@@ -417,6 +423,15 @@ class StatisticsPage(BasePage):
             self._update_mail_groups,
             inputs=[self._app.user_id, self.mail_team],
             outputs=[self.mail_group],
+        ).then(
+            self._refresh_mail_recipients,
+            inputs=[self._app.user_id, self.mail_team, self.mail_group],
+            outputs=[self.mail_recipient_table],
+        )
+        self.mail_group.change(
+            self._refresh_mail_recipients,
+            inputs=[self._app.user_id, self.mail_team, self.mail_group],
+            outputs=[self.mail_recipient_table],
         )
 
         self.btn_reset.click(
@@ -778,6 +793,7 @@ class StatisticsPage(BasePage):
                 gr.update(choices=self._build_reset_team_choices(team_names, is_admin), value="__all__", visible=is_admin),
                 gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, None), value="__all__", visible=is_admin),
                 gr.update(value=mail_settings.get("interval", "off"), visible=is_admin),
+                self._build_mail_recipient_rows(session, None, None),
             )
 
     def _load_reset_timestamps(self, user_id: str) -> dict[str, str]:
@@ -987,6 +1003,64 @@ class StatisticsPage(BasePage):
             value="__all__",
         )
 
+    def _build_mail_recipient_rows(self, session, team_filter: str, group_filter: str) -> pd.DataFrame:
+        """Baut die Empfänger-Tabelle mit Benutzer, Team, Gruppe, E-Mail."""
+        rows = []
+        users = session.exec(select(User)).all()
+        team_names = _resolve_team_names(session)
+        group_names, _ = _resolve_group_names(session)
+        for u in users:
+            stmt = select(Settings).where(Settings.user == u.id)
+            settings_row = session.exec(stmt).first()
+            user_email = ""
+            if settings_row and settings_row.setting:
+                user_email = settings_row.setting.get("user_email", "").strip()
+            # Team ermitteln
+            ua = session.exec(select(UserAccess).where(UserAccess.user_id == u.id)).first()
+            team_label = "-"
+            if ua and ua.team_id:
+                tids = ua.team_id.split("|") if isinstance(ua.team_id, str) else [ua.team_id]
+                team_labels = [team_names.get(tid, tid) for tid in tids if tid]
+                team_label = ", ".join(team_labels) if team_labels else "-"
+            # Team-Filter
+            if team_filter and team_filter != "__all__":
+                if not ua or team_filter not in (ua.team_id or ""):
+                    continue
+            # Gruppen ermitteln (aus Conversations)
+            convs = session.exec(select(Conversation).where(Conversation.user == u.id)).all()
+            user_groups = set()
+            for c in convs:
+                ds = c.data_source or {}
+                selected_info = _extract_selected_data(ds)
+                for sd in selected_info.values():
+                    gf = sd.get("group_filter", [])
+                    for g in gf:
+                        gname = group_names.get(str(g), str(g))
+                        user_groups.add(gname)
+            group_label = ", ".join(sorted(user_groups)) if user_groups else "-"
+            # Gruppen-Filter
+            if group_filter and group_filter != "__all__":
+                if group_filter not in [str(g) for g in user_groups]:
+                    continue
+            rows.append({
+                "Benutzer": u.username,
+                "Team": team_label,
+                "Dateigruppe": group_label,
+                "E-Mail": user_email or "-",
+            })
+        if not rows:
+            return pd.DataFrame([{"Benutzer": "-", "Team": "-", "Dateigruppe": "-", "E-Mail": "Keine E-Mails hinterlegt"}])
+        # Benutzer ohne E-Mail nach unten, mit E-Mail nach oben
+        rows.sort(key=lambda r: (0 if r["E-Mail"] != "-" else 1, r["Benutzer"]))
+        return pd.DataFrame(rows)
+
+    def _refresh_mail_recipients(self, user_id, mail_team, mail_group):
+        """Aktualisiert die Empfänger-Tabelle."""
+        if not user_id:
+            return pd.DataFrame([{"Benutzer": "-", "Team": "-", "Dateigruppe": "-", "E-Mail": "-"}])
+        with Session(engine) as session:
+            return self._build_mail_recipient_rows(session, mail_team, mail_group)
+
     def send_mail_test(self, user_id, mail_team, mail_group):
         """Sendet eine Test-Mail an die ausgewählten Empfänger."""
         if not user_id:
@@ -1141,4 +1215,5 @@ class StatisticsPage(BasePage):
             gr.update(choices=[("Alle Teams", "__all__")], visible=False),
             gr.update(choices=[("Alle Gruppen", "__all__")], visible=False),
             gr.update(value="off", visible=False),
+            pd.DataFrame([{"Benutzer": "-", "Team": "-", "Dateigruppe": "-", "E-Mail": "-"}]),
         )
