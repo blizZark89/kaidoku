@@ -62,6 +62,12 @@ services:
       - GRADIO_SAMESITE="none"
       - KH_LOCALE=de
       - KH_FEATURE_USER_MANAGEMENT=True
+      # SMTP fuer Wissensluecken-Mail-Versand (optional)
+      - KH_SMTP_HOST=mail.your-server.de
+      - KH_SMTP_PORT=587
+      - KH_SMTP_USER=apps@beispiel.de
+      - KH_SMTP_PASSWORD=passwort
+      - KH_SMTP_SENDER=apps@beispiel.de
     volumes:
       - ./kaidoku_app_data:/app/ktem_app_data
       # fuer FileSync: Links Host-Pfad, Rechts Container-Pfad
