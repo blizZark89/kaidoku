@@ -437,6 +437,10 @@ class StatisticsPage(BasePage):
             outputs=[self.mail_recipient_table],
         )
         self.mail_team.change(
+            self._update_mail_users,
+            inputs=[self._app.user_id, self.mail_team],
+            outputs=[self.mail_user],
+        ).then(
             self._update_mail_groups,
             inputs=[self._app.user_id, self.mail_user, self.mail_team],
             outputs=[self.mail_group],
@@ -1016,6 +1020,20 @@ class StatisticsPage(BasePage):
                     user_groups.add(gname)
         return user_groups
 
+    def _update_mail_users(self, user_id, team_filter):
+        """Kaskadiert: Team → Benutzer."""
+        if not user_id:
+            return gr.update(choices=[("Alle Benutzer", "__all__")], value="__all__")
+        with Session(engine) as session:
+            actor = get_access_context(session, user_id)
+            if not actor or not actor.is_admin:
+                return gr.update(choices=[("Alle Benutzer", "__all__")], value="__all__")
+            names = _resolve_user_names(session)
+            return gr.update(
+                choices=self._build_mail_user_choices(session, names, True, team_filter or ""),
+                value="__all__",
+            )
+
     def _update_mail_teams(self, user_id, mail_user):
         """Kaskadiert: Benutzer → Teams → Gruppen."""
         if not user_id:
@@ -1068,20 +1086,19 @@ class StatisticsPage(BasePage):
                 choices.append((gname, gname))
         return gr.update(choices=choices, value="__all__")
 
-    def _build_mail_user_choices(self, session, names: dict, is_admin: bool) -> list:
-        """Baut die Benutzer-Auswahl: nur Benutzer mit E-Mail."""
+    def _build_mail_user_choices(self, session, names: dict, is_admin: bool, team_filter: str = "") -> list:
+        """Baut die Benutzer-Auswahl: alle Benutzer, optional nach Team gefiltert."""
         choices = [("Alle Benutzer", "__all__")]
         if not is_admin:
             return choices
         users = session.exec(select(User)).all()
         for u in sorted(users, key=lambda x: x.username.lower()):
-            stmt = select(Settings).where(Settings.user == u.id)
-            settings_row = session.exec(stmt).first()
-            user_email = ""
-            if settings_row and settings_row.setting:
-                user_email = settings_row.setting.get("user_email", "").strip()
-            if user_email:
-                choices.append((u.username, u.id))
+            # Team-Filter
+            if team_filter and team_filter != "__all__":
+                ua = session.exec(select(UserAccess).where(UserAccess.user_id == u.id)).first()
+                if not ua or team_filter not in (ua.team_id or ""):
+                    continue
+            choices.append((u.username, u.id))
         return choices
 
     def _build_mail_recipient_rows(self, session, user_filter: str, team_filter: str, group_filter: str) -> pd.DataFrame:
