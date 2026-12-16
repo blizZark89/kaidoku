@@ -26,7 +26,7 @@ def send_gap_report(
         msg["From"] = sender
         msg["To"] = recipient
         datum = datetime.now().strftime("%Y-%m-%d")
-        msg["Subject"] = f"Wissensluecken-Report {datum}"
+        msg["Subject"] = f"Kaidoku: Fragen ohne Antworten ({datum})"
 
         body = (
             f"Anbei der Wissensluecken-Report vom {datum}.\n\n"
@@ -34,15 +34,16 @@ def send_gap_report(
         )
         msg.attach(MIMEText(body, "plain", "utf-8"))
 
-        with open(csv_path, "rb") as f:
-            part = MIMEBase("application", "octet-stream")
-            part.set_payload(f.read())
-            encoders.encode_base64(part)
-            part.add_header(
-                "Content-Disposition",
-                f'attachment; filename="Wissensluecken_{datum}.csv"',
-            )
-            msg.attach(part)
+        if csv_path:
+            with open(csv_path, "rb") as f:
+                part = MIMEBase("application", "octet-stream")
+                part.set_payload(f.read())
+                encoders.encode_base64(part)
+                part.add_header(
+                    "Content-Disposition",
+                    f'attachment; filename="Wissensluecken_{datum}.csv"',
+                )
+                msg.attach(part)
 
         context = ssl.create_default_context()
         with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as server:
