@@ -28,11 +28,11 @@ def send_gap_report(
         datum = datetime.now().strftime("%Y-%m-%d")
         msg["Subject"] = f"Kaidoku Wissensluecken {datum}"
 
-        body = (
-            f"Anbei der Wissensluecken-Report vom {datum}.\n\n"
-            "Diese E-Mail wurde automatisch von kaidoku erstellt."
-        )
-        msg.attach(MIMEText(body, "plain", "utf-8"))
+        html_body = f"""<html><body style="font-family: Arial, Helvetica, sans-serif; font-size: 10pt;">
+<p>Anbei der Wissensluecken-Report vom {datum}.</p>
+<p>Diese E-Mail wurde automatisch von kaidoku erstellt.</p>
+</body></html>"""
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
 
         if csv_path:
             with open(csv_path, "rb") as f:
