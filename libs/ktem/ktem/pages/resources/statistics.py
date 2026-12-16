@@ -736,16 +736,30 @@ class StatisticsPage(BasePage):
                 ["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"]
             )
 
-            # CSV-Download (nur Admin)
+            # CSV-Download (nur Admin) — nach Team/User filtern
             csv_visible = is_admin
             csv_path = None
             if csv_visible and gap_rows:
-                datum = datetime.utcnow().strftime("%Y-%m-%d")
-                csv_path = os.path.join(
-                    tempfile.gettempdir(),
-                    f"Wissensluecken_{datum}.csv",
-                )
-                pd.DataFrame(gap_rows).to_csv(csv_path, index=False, sep=";", encoding="utf-8-sig")
+                csv_rows = gap_rows
+                # Nach gewähltem Team filtern (Spalte "Team")
+                if filter_team:
+                    filter_team_name = None
+                    for t in team_choices:
+                        if t[1] == filter_team:
+                            filter_team_name = t[0]
+                            break
+                    if filter_team_name:
+                        csv_rows = [
+                            r for r in csv_rows
+                            if filter_team_name in (r.get("Team", "") or "")
+                        ]
+                if csv_rows:
+                    datum = datetime.utcnow().strftime("%Y-%m-%d")
+                    csv_path = os.path.join(
+                        tempfile.gettempdir(),
+                        f"Wissensluecken_{datum}.csv",
+                    )
+                    pd.DataFrame(csv_rows).to_csv(csv_path, index=False, sep=";", encoding="utf-8-sig")
 
             neg_rows = sorted(all_negative, key=lambda r: r["Benutzer"])[:20]
             neg_df = pd.DataFrame(neg_rows) if neg_rows else _df_empty(
@@ -1170,6 +1184,111 @@ class StatisticsPage(BasePage):
             return row.get("E-Mail", "").strip()
         return None
 
+    def _resolve_recipient_info(self, session, recipients: list[str]) -> dict:
+        """Ermittelt Teams und Gruppen fuer jeden E-Mail-Empfaenger."""
+        info = {}
+        group_names, team_group_map = _resolve_group_names(session)
+        team_names = _resolve_team_names(session)
+        users = session.exec(select(User)).all()
+        email_to_user = {}
+        for u in users:
+            stmt = select(Settings).where(Settings.user == u.id)
+            row = session.exec(stmt).first()
+            if row and row.setting:
+                em = row.setting.get("user_email", "").strip()
+                if em:
+                    email_to_user[em] = u.id
+        for email in recipients:
+            uid = email_to_user.get(email)
+            if not uid:
+                continue
+            # Teams des Benutzers
+            user_teams = set()
+            ua = session.exec(select(UserAccess).where(UserAccess.user_id == uid)).first()
+            if ua and ua.team_id:
+                for tid in ua.team_id.split("|"):
+                    tname = team_names.get(tid, tid)
+                    if tname:
+                        user_teams.add(tname)
+            # Gruppen des Benutzers
+            user_groups = self._get_user_groups(session, uid, group_names, team_group_map)
+            info[email] = {"teams": user_teams, "groups": user_groups}
+        return info
+
+    def _collect_all_gaps(self, session, team_names: dict, group_names: dict) -> list[dict]:
+        """Sammelt ALLE Wissensluecken (fuer nachtraegliche Filterung)."""
+        global_ids = _all_user_ids(session)
+        all_convs = []
+        for uid in global_ids:
+            all_convs.extend(session.exec(
+                select(Conversation).where(Conversation.user == uid)
+            ).all())
+        rows = []
+        for c in all_convs:
+            ds = c.data_source or {}
+            messages = ds.get("messages", [])
+            retrieval_msgs = ds.get("retrieval_messages", [])
+            conv_date = getattr(c, "date_updated", None) or getattr(c, "date_created", None)
+            selected_info = _extract_selected_data(ds)
+            for r_idx, retrieval_html in enumerate(retrieval_msgs):
+                html = str(retrieval_html) if retrieval_html else ""
+                user_msg_text = ""
+                bot_answer = ""
+                if r_idx < len(messages):
+                    user_msg_text, bot_answer = _message_pair(messages, r_idx)
+                is_no_hit = (
+                    "Keine Treffer" in html
+                    or "No evidence" in html
+                    or _is_no_hit(bot_answer)
+                )
+                if not is_no_hit:
+                    continue
+                teams = []
+                groups = []
+                for _ik, sd in selected_info.items():
+                    tf = sd.get("team_filter", "")
+                    gf = sd.get("group_filter", [])
+                    if tf:
+                        teams.append(team_names.get(tf, tf))
+                    if gf:
+                        for g in gf:
+                            groups.append(group_names.get(str(g), str(g)))
+                target_doc = "-"
+                available_docs = _parse_sources_from_html(html)
+                if available_docs:
+                    target_doc = available_docs[0]
+                elif user_msg_text:
+                    words = user_msg_text.lower().split()
+                    punct = "?!.,:;\"'"
+                    keywords = [w.strip(punct) for w in words if len(w.strip(punct)) > 3][:3]
+                    if keywords:
+                        target_doc = "_".join(keywords) + ".pdf"
+                rows.append({
+                    "Team": ", ".join(teams) if teams else "-",
+                    "Dateigruppe": ", ".join(groups) if groups else "-",
+                    "Frage": user_msg_text[:120] if user_msg_text else "-",
+                    "Datum": str(conv_date)[:10] if conv_date else "-",
+                    "Vorgeschlagenes Dokument": target_doc,
+                })
+        return rows
+
+    def _row_visible_for_recipient(self, row: dict, allowed_teams: set, allowed_groups: set) -> bool:
+        """Prueft ob eine Wissensluecken-Zeile fuer den Empfaenger sichtbar ist."""
+        row_teams = set(t.strip() for t in row.get("Team", "").split(",") if t.strip() and t.strip() != "-")
+        row_groups = set(g.strip() for g in row.get("Dateigruppe", "").split(",") if g.strip() and g.strip() != "-")
+        # Wenn keine Teams/Gruppen in der Zeile: fuer alle sichtbar (globale Luecken)
+        if not row_teams and not row_groups:
+            return True
+        # Wenn Empfaenger Admin: sieht alles
+        if not allowed_teams and not allowed_groups:
+            return True
+        # Check ob eine Team-Uebereinstimmung existiert
+        if row_teams & allowed_teams:
+            return True
+        if row_groups & allowed_groups:
+            return True
+        return False
+
     def send_mail_test(self, user_id, mail_user, mail_team, mail_group, mail_selected_email=None):
         """Sendet eine Test-Mail an den ausgewählten Empfänger."""
         if not user_id:
@@ -1205,7 +1324,7 @@ class StatisticsPage(BasePage):
             gr.Warning(f"Fehler beim Senden: {e}")
 
     def send_mail_now(self, user_id, mail_user, mail_team, mail_group, mail_selected_email=None):
-        """Sendet den aktuellen Wissenslücken-Report per Mail."""
+        """Sendet den aktuellen Wissensluecken-Report per Mail (gefiltert nach Empfaenger-Rechten)."""
         if not user_id:
             gr.Warning("Nicht eingeloggt.")
             return
@@ -1220,87 +1339,53 @@ class StatisticsPage(BasePage):
         with Session(engine) as session:
             actor = get_access_context(session, user_id)
             if not actor or not actor.is_admin:
-                gr.Warning("Nur für Admin.")
+                gr.Warning("Nur fuer Admin.")
                 return
-            # Wurde in der Tabelle ein Empfänger angeklickt?
             if mail_selected_email and mail_selected_email != "-":
                 recipients = [mail_selected_email]
             else:
                 recipients = self._resolve_mail_recipients(session, mail_user, mail_team, mail_group)
             if not recipients:
-                gr.Warning("Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden. E-Mails können in der Benutzerverwaltung hinterlegt werden.")
+                gr.Warning("Keine Empfaenger mit hinterlegter E-Mail-Adresse gefunden.")
                 return
-            # Report bauen
+            # Empfaenger-Map: E-Mail -> (user_id, teams, groups)
+            recipient_info = self._resolve_recipient_info(session, recipients)
+            if not recipient_info:
+                gr.Warning("Keine Empfaenger mit hinterlegter E-Mail-Adresse gefunden.")
+                return
+            # Report bauen (gefiltert pro Empfaenger)
             team_names = _resolve_team_names(session)
-            group_names, _ = _resolve_group_names(session)
-            global_ids = _all_user_ids(session)
-            all_convs = []
-            for uid in global_ids:
-                all_convs.extend(session.exec(
-                    select(Conversation).where(Conversation.user == uid)
-                ).all())
-            rows = []
-            for c in all_convs:
-                ds = c.data_source or {}
-                messages = ds.get("messages", [])
-                retrieval_msgs = ds.get("retrieval_messages", [])
-                conv_date = getattr(c, "date_updated", None) or getattr(c, "date_created", None)
-                selected_info = _extract_selected_data(ds)
-                for r_idx, retrieval_html in enumerate(retrieval_msgs):
-                    html = str(retrieval_html) if retrieval_html else ""
-                    user_msg_text = ""
-                    bot_answer = ""
-                    if r_idx < len(messages):
-                        user_msg_text, bot_answer = _message_pair(messages, r_idx)
-                    is_no_hit = (
-                        "Keine Treffer" in html
-                        or "No evidence" in html
-                        or _is_no_hit(bot_answer)
-                    )
-                    if not is_no_hit:
-                        continue
-                    teams = []
-                    groups = []
-                    for _ik, sd in selected_info.items():
-                        tf = sd.get("team_filter", "")
-                        gf = sd.get("group_filter", [])
-                        if tf:
-                            teams.append(team_names.get(tf, tf))
-                        if gf:
-                            for g in gf:
-                                groups.append(group_names.get(str(g), str(g)))
-                    target_doc = "-"
-                    available_docs = _parse_sources_from_html(html)
-                    if available_docs:
-                        target_doc = available_docs[0]
-                    elif user_msg_text:
-                        words = user_msg_text.lower().split()
-                        punct = "?!.,:;\"'"
-                        keywords = [w.strip(punct) for w in words if len(w.strip(punct)) > 3][:3]
-                        if keywords:
-                            target_doc = "_".join(keywords) + ".pdf"
-                    rows.append({
-                        "Team": ", ".join(teams) if teams else "-",
-                        "Dateigruppe": ", ".join(groups) if groups else "-",
-                        "Frage": user_msg_text[:120] if user_msg_text else "-",
-                        "Datum": str(conv_date)[:10] if conv_date else "-",
-                        "Vorgeschlagenes Dokument": target_doc,
-                    })
-            if not rows:
-                gr.Info("Keine Wissenslücken vorhanden.")
-                return
-            csv_path = os.path.join(tempfile.gettempdir(), "Wissensluecken_mail.csv")
-            pd.DataFrame(rows).to_csv(csv_path, index=False, sep=";", encoding="utf-8-sig")
+            group_names, team_group_map = _resolve_group_names(session)
+            all_gap_rows = self._collect_all_gaps(session, team_names, group_names)
+        if not all_gap_rows:
+            gr.Info("Keine Wissensluecken vorhanden.")
+            return
         try:
-            datum = datetime.utcnow().strftime("%d.%m.%Y")
-            for recipient in recipients:
+            sent = 0
+            for email, info in recipient_info.items():
+                allowed_teams = info.get("teams", set())
+                allowed_groups = info.get("groups", set())
+                # Filtere Zeilen nach den Rechten des Empfaengers
+                filtered = [
+                    row for row in all_gap_rows
+                    if self._row_visible_for_recipient(row, allowed_teams, allowed_groups)
+                ]
+                if not filtered:
+                    continue
+                # Temp-CSV pro Empfaenger
+                csv_path = os.path.join(tempfile.gettempdir(), f"Wissensluecken_mail_{sent}.csv")
+                pd.DataFrame(filtered).to_csv(csv_path, index=False, sep=";", encoding="utf-8-sig")
                 send_gap_report(
                     smtp_host=smtp_host, smtp_port=smtp_port,
                     smtp_user=smtp_user, smtp_password=smtp_pass,
-                    sender=smtp_sender, recipient=recipient,
+                    sender=smtp_sender, recipient=email,
                     csv_path=csv_path,
                 )
-            gr.Info(f"Report mit {len(rows)} Lücken an {len(recipients)} Empfänger gesendet.")
+                sent += 1
+            if sent > 0:
+                gr.Info(f"Report an {sent} Empfaenger gesendet.")
+            else:
+                gr.Info("Keine Wissensluecken fuer die ausgewaehlten Empfaenger.")
         except Exception as e:
             gr.Warning(f"Fehler beim Senden: {e}")
 
