@@ -274,26 +274,7 @@ class StatisticsPage(BasePage):
                 label="Nutzer-Aktivität",
             )
 
-        # ── Export ──
-        with gr.Accordion("Export", open=False, visible=False) as self.filter_section:
-            with gr.Row():
-                self.filter_team = gr.Dropdown(
-                    label="Team filtern",
-                    choices=[],
-                    value=None,
-                    interactive=True,
-                )
-                self.filter_user = gr.Dropdown(
-                    label="Nutzer filtern",
-                    choices=[],
-                    value=None,
-                    interactive=True,
-                )
-            with gr.Row():
-                self.gap_csv_btn = gr.DownloadButton(
-                    "CSV herunterladen", variant="primary", visible=False,
-                    elem_classes=["csv-download-btn"]
-                )
+        # ── Wissenslücken zurücksetzen ──
         with gr.Accordion("Wissenslücken zurücksetzen", open=False, visible=False) as self.reset_section:
             with gr.Row():
                 self.reset_team = gr.Dropdown(
@@ -313,6 +294,27 @@ class StatisticsPage(BasePage):
                 self.btn_reset = gr.Button(
                     "Zurücksetzen", variant="stop",
                     elem_classes=["reset-btn"], scale=1,
+                )
+
+        # ── Export ──
+        with gr.Accordion("Export", open=False, visible=False) as self.filter_section:
+            with gr.Row():
+                self.filter_team = gr.Dropdown(
+                    label="Team filtern",
+                    choices=[],
+                    value=None,
+                    interactive=True,
+                )
+                self.filter_user = gr.Dropdown(
+                    label="Nutzer filtern",
+                    choices=[],
+                    value=None,
+                    interactive=True,
+                )
+            with gr.Row():
+                self.gap_csv_btn = gr.DownloadButton(
+                    "CSV herunterladen", variant="primary", visible=False,
+                    elem_classes=["csv-download-btn"]
                 )
 
         # ── Mail-Versand (nur Admin) ──
