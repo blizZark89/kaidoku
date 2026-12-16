@@ -33,7 +33,7 @@ USERNAME_RULE = """**Benutzername-Regeln:**
 - Groß-/Kleinschreibung wird nicht unterschieden
 - Mindestens 2 Zeichen
 - Höchstens 32 Zeichen
-- Nur Buchstaben, Zahlen und Unterstriche
+- Nur Buchstaben, Zahlen, Punkte und Unterstriche
 """
 
 
@@ -51,9 +51,9 @@ def validate_username(usn):
         errors.append("Der Benutzername muss mindestens 2 Zeichen lang sein")
     if len(usn) > 32:
         errors.append("Der Benutzername darf höchstens 32 Zeichen lang sein")
-    if not usn.replace("_", "").isalnum():
+    if not usn.replace("_", "").replace(".", "").isalnum():
         errors.append(
-            "Der Benutzername darf nur Buchstaben, Zahlen und Unterstriche enthalten"
+            "Der Benutzername darf nur Buchstaben, Zahlen, Punkte und Unterstriche enthalten"
         )
     return "; ".join(errors)
 
@@ -300,7 +300,7 @@ class UserManagement(BasePage):
                 self.btn_close = gr.Button("Schließen")
 
         with gr.Tab(label="Benutzer anlegen"):
-            self.email_new = gr.Textbox(label="E-Mail (für Wissenslücken-Report)", placeholder="benutzer@beispiel.de", interactive=True)
+            self.email_new = gr.Textbox(label="E-Mail (für Wissenslücken-Report)", placeholder="benutzer@beispiel.de", interactive=True, visible=False)
             self.usn_new = gr.Textbox(label="Benutzername", interactive=True)
             self.pwd_new = gr.Textbox(label="Passwort", type="password", interactive=True)
             self.pwd_cnf_new = gr.Textbox(
@@ -341,7 +341,7 @@ class UserManagement(BasePage):
         self._app.user_id.change(
             self.refresh_team_dropdowns,
             inputs=[self._app.user_id],
-            outputs=[self.team_new, self.team_edit, self.role_new, self.default_team_new, self.default_team_edit],
+            outputs=[self.email_new, self.team_new, self.team_edit, self.role_new, self.default_team_new, self.default_team_edit],
             show_progress="hidden",
         )
 
@@ -483,7 +483,7 @@ class UserManagement(BasePage):
             definition={
                 "fn": self.refresh_team_dropdowns,
                 "inputs": [self._app.user_id],
-                "outputs": [self.team_new, self.team_edit, self.role_new, self.default_team_new, self.default_team_edit],
+                "outputs": [self.email_new, self.team_new, self.team_edit, self.role_new, self.default_team_new, self.default_team_edit],
             },
         )
         self._app.subscribe_event(
@@ -519,12 +519,16 @@ class UserManagement(BasePage):
         default_choices = self._default_team_choices_for_actor(actor_user_id)
         role_choices = self._role_choices_for_actor(actor_user_id)
         role_value = ROLE_USER if ROLE_USER in role_choices else role_choices[0]
+        with Session(engine) as session:
+            actor = get_access_context(session, actor_user_id)
+            is_admin = bool(actor.is_admin) if actor else False
         return (
             gr.update(choices=choices),
             gr.update(choices=choices),
             gr.update(choices=role_choices, value=role_value),
             gr.update(choices=default_choices, value=""),
             gr.update(choices=default_choices, value=""),
+            gr.update(visible=is_admin),
         )
 
     def _user_placeholder_frame(self):
@@ -750,7 +754,7 @@ class UserManagement(BasePage):
                 gr.update(visible=True),
                 gr.update(visible=False),
                 gr.update(visible=False),
-                gr.update(value=""),
+                gr.update(value="", visible=False),
                 gr.update(value=""),
                 gr.update(value=""),
                 gr.update(value=""),
@@ -762,6 +766,8 @@ class UserManagement(BasePage):
             )
 
         with Session(engine) as session:
+            actor = get_access_context(session, actor_user_id)
+            is_admin = bool(actor.is_admin) if actor else False
             user = session.exec(select(User).where(User.id == selected_user_id)).first()
             access = ensure_user_access(session, user) if user else None
             choices = self._team_choices_for_actor(actor_user_id)
@@ -774,7 +780,7 @@ class UserManagement(BasePage):
                     gr.update(visible=True),
                     gr.update(visible=False),
                     gr.update(visible=False),
-                    gr.update(value=""),  # email_edit
+                    gr.update(value="", visible=False),
                     gr.update(value=""),
                     gr.update(value=""),
                     gr.update(value=""),
@@ -798,7 +804,7 @@ class UserManagement(BasePage):
                 gr.update(visible=True),
                 gr.update(visible=False),
                 gr.update(visible=False),
-                gr.update(value=email_value),
+                gr.update(value=email_value, visible=is_admin),
                 gr.update(value=user.username),
                 gr.update(value=""),
                 gr.update(value=""),
