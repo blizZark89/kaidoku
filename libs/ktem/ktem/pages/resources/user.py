@@ -452,12 +452,12 @@ class UserManagement(BasePage):
                 self.usn_edit,
                 self.pwd_edit,
                 self.pwd_cnf_edit,
-                self.email_edit,
                 self.role_edit,
                 self.team_edit,
                 self.default_team_edit,
                 self.can_read_edit,
                 self.can_upload_edit,
+                self.email_edit,
             ],
             outputs=[self.pwd_edit, self.pwd_cnf_edit],
             show_progress="hidden",
@@ -523,12 +523,12 @@ class UserManagement(BasePage):
             actor = get_access_context(session, actor_user_id)
             is_admin = bool(actor.is_admin) if actor else False
         return (
+            gr.update(visible=is_admin),
             gr.update(choices=choices),
             gr.update(choices=choices),
             gr.update(choices=role_choices, value=role_value),
             gr.update(choices=default_choices, value=""),
             gr.update(choices=default_choices, value=""),
-            gr.update(visible=is_admin),
         )
 
     def _user_placeholder_frame(self):
