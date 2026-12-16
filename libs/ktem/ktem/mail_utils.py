@@ -26,7 +26,7 @@ def send_gap_report(
         msg["From"] = sender
         msg["To"] = recipient
         datum = datetime.now().strftime("%Y-%m-%d")
-        msg["Subject"] = f"Kaidoku: Fragen ohne Antworten ({datum})"
+        msg["Subject"] = f"Kaidoku Wissensluecken {datum}"
 
         body = (
             f"Anbei der Wissensluecken-Report vom {datum}.\n\n"
