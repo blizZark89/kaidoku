@@ -227,7 +227,7 @@ class StatisticsPage(BasePage):
                 )
                 self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1, elem_classes=["refresh-btn"])
             self.gap_table = gr.DataFrame(
-                headers=["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"],
+                headers=["Team", "Dateigruppe", "Frage", "Vorgeschlagenes Dokument", "Datum"],
                 interactive=False,
                 label="Fragen ohne Antwort",
             )
@@ -644,8 +644,8 @@ class StatisticsPage(BasePage):
                             "Team": ", ".join(teams) if teams else "-",
                             "Dateigruppe": ", ".join(groups) if groups else "-",
                             "Frage": user_msg_text[:120] if user_msg_text else "-",
-                            "Datum": str(conv_date)[:19] if conv_date else "-",
                             "Vorgeschlagenes Dokument": target_doc,
+                            "Datum": str(conv_date)[:19] if conv_date else "-",
                         })
 
                 if messages:
@@ -735,7 +735,7 @@ class StatisticsPage(BasePage):
                 if len(row.get("Datum", "")) > 10:
                     row["Datum"] = row["Datum"][:10]
             gap_df = pd.DataFrame(gap_rows) if gap_rows else _df_empty(
-                ["Team", "Dateigruppe", "Frage", "Datum", "Vorgeschlagenes Dokument"]
+                ["Team", "Dateigruppe", "Frage", "Vorgeschlagenes Dokument", "Datum"]
             )
 
             # CSV-Download (nur Admin) — nach Team/User filtern
@@ -1269,8 +1269,8 @@ class StatisticsPage(BasePage):
                     "Team": ", ".join(teams) if teams else "-",
                     "Dateigruppe": ", ".join(groups) if groups else "-",
                     "Frage": user_msg_text[:120] if user_msg_text else "-",
-                    "Datum": str(conv_date)[:10] if conv_date else "-",
                     "Vorgeschlagenes Dokument": target_doc,
+                    "Datum": str(conv_date)[:10] if conv_date else "-",
                 })
         return rows
 
