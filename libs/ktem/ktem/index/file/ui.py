@@ -173,6 +173,16 @@ def _get_user_chat_defaults(user_id) -> dict:
     return defaults
 
 
+def _user_id_in_scope(source_user, scope_user_ids):
+    """Prueft ob source.user in scope_user_ids ist.
+    Source.user ist ein String-Column, aber scope_user_ids kann Integer enthalten.
+    Normalisiert beide Seiten zu Strings fuer den Vergleich.
+    """
+    if source_user is None or source_user == "":
+        return False
+    return str(source_user) in {str(uid) for uid in scope_user_ids}
+
+
 def _source_visible_to_actor(source, actor, global_team_ids=None, scope_user_ids=None, team_ref_map=None, group_team_map=None) -> bool:
     if actor is None:
         return True
@@ -185,7 +195,10 @@ def _source_visible_to_actor(source, actor, global_team_ids=None, scope_user_ids
         return True
     if not source_team_ids:
         if scope_user_ids is not None:
-            return getattr(source, "user", None) in set(scope_user_ids)
+            source_user = getattr(source, "user", None)
+            if source_user is None or source_user == "":
+                return False
+            return str(source_user) in {str(uid) for uid in scope_user_ids}
         return True
     actor_team_ids = set(actor.team_ids)
     return bool(actor_team_ids.intersection(source_team_ids))
@@ -201,7 +214,10 @@ def _group_visible_to_actor(group, actor, global_team_ids=None, scope_user_ids=N
     if not group_team_ids:
         if scope_user_ids is None:
             return False
-        return getattr(group, "user", None) in set(scope_user_ids)
+        group_user = getattr(group, "user", None)
+        if group_user is None or group_user == "":
+            return False
+        return str(group_user) in {str(uid) for uid in scope_user_ids}
     actor_team_ids = set(actor.team_ids)
     return bool(actor_team_ids.intersection(group_team_ids))
 
@@ -209,7 +225,10 @@ def _group_visible_to_actor(group, actor, global_team_ids=None, scope_user_ids=N
 def _source_deletable_by_user(source, user_id) -> bool:
     if not user_id or source is None:
         return False
-    return getattr(source, "user", None) == user_id
+    source_user = getattr(source, "user", None)
+    if source_user is None or source_user == "":
+        return False
+    return str(source_user) == str(user_id)
 
 
 def _source_deletable_by_actor(
@@ -236,15 +255,21 @@ def _source_deletable_by_actor(
 
     if scope_user_ids is None:
         return False
-    return getattr(source, "user", None) in set(scope_user_ids)
+    source_user = getattr(source, "user", None)
+    if source_user is None or source_user == "":
+        return False
+    return str(source_user) in {str(uid) for uid in scope_user_ids}
 
 
 def _group_deletable_by_user(group, user_id) -> bool:
     if not user_id or group is None:
         return False
     if isinstance(group, dict):
-        return group.get("user") == user_id
-    return getattr(group, "user", None) == user_id
+        return str(group.get("user")) == str(user_id)
+    group_user = getattr(group, "user", None)
+    if group_user is None or group_user == "":
+        return False
+    return str(group_user) == str(user_id)
 
 
 def _group_deletable_by_actor(group, user_id, actor=None) -> bool:
