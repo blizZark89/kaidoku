@@ -1278,12 +1278,12 @@ class StatisticsPage(BasePage):
         """Prueft ob eine Wissensluecken-Zeile fuer den Empfaenger sichtbar ist."""
         row_teams = set(t.strip() for t in row.get("Team", "").split(",") if t.strip() and t.strip() != "-")
         row_groups = set(g.strip() for g in row.get("Dateigruppe", "").split(",") if g.strip() and g.strip() != "-")
-        # Wenn keine Teams/Gruppen in der Zeile: fuer alle sichtbar (globale Luecken)
-        if not row_teams and not row_groups:
-            return True
-        # Wenn Empfaenger Admin: sieht alles
+        # Wenn Empfaenger weder Teams noch Gruppen hat: sieht alles (keine Filterung moeglich)
         if not allowed_teams and not allowed_groups:
             return True
+        # Zeilen ohne Team/Gruppe: nur zeigen wenn Empfaenger keine Teams UND Gruppen hat
+        if not row_teams and not row_groups:
+            return False
         # Check ob eine Team-Uebereinstimmung existiert
         if row_teams & allowed_teams:
             return True
