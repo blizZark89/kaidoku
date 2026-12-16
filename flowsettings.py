@@ -21,11 +21,11 @@ KH_APP_VERSION = "0.8.1"
 KH_GRADIO_SHARE = config("KH_GRADIO_SHARE", default=False, cast=bool)
 
 # Mail/SMTP Konfiguration
-KH_MAIL_HOST = config("KH_MAIL_HOST", default="")
-KH_MAIL_PORT = config("KH_MAIL_PORT", default=587, cast=int)
-KH_MAIL_USER = config("KH_MAIL_USER", default="")
-KH_MAIL_PASSWORD = config("KH_MAIL_PASSWORD", default="")
-KH_MAIL_SENDER = config("KH_MAIL_SENDER", default="")
+KH_SMTP_HOST = config("KH_SMTP_HOST", default="")
+KH_SMTP_PORT = config("KH_SMTP_PORT", default=587, cast=int)
+KH_SMTP_USER = config("KH_SMTP_USER", default="")
+KH_SMTP_PASSWORD = config("KH_SMTP_PASSWORD", default="")
+KH_SMTP_SENDER = config("KH_SMTP_SENDER", default="")
 KH_ENABLE_FIRST_SETUP = config("KH_ENABLE_FIRST_SETUP", default=True, cast=bool)
 KH_DEMO_MODE = config("KH_DEMO_MODE", default=False, cast=bool)
 KH_APP_NAME = config("KH_APP_NAME", default="kaidoku")
