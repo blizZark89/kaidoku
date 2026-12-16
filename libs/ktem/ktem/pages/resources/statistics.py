@@ -640,12 +640,18 @@ class StatisticsPage(BasePage):
                                         if len(w.strip(punct)) > 3][:3]
                             if keywords:
                                 target_doc = "_".join(keywords) + ".pdf"
+                        datum_str_ls = "-"
+                        if conv_date:
+                            try:
+                                datum_str_ls = conv_date.strftime("%d.%m.%Y %H:%M")
+                            except (AttributeError, ValueError):
+                                datum_str_ls = str(conv_date)[:16]
                         gap_rows.append({
                             "Team": ", ".join(teams) if teams else "-",
                             "Dateigruppe": ", ".join(groups) if groups else "-",
-                            "Frage": user_msg_text[:120] if user_msg_text else "-",
-                            "Vorgeschlagenes Dokument": target_doc,
-                            "Datum": str(conv_date)[:19] if conv_date else "-",
+                            "Frage": user_msg_text[:200] if user_msg_text else "-",
+                            "Fehlendes Dokument": target_doc,
+                            "Datum": datum_str_ls,
                         })
 
                 if messages:
@@ -689,7 +695,13 @@ class StatisticsPage(BasePage):
             def _df_empty(cols, placeholder="-"):
                 return pd.DataFrame([{c: placeholder for c in cols}])
 
-            # Wissenslücken-Tabelle: Reset-Filter anwenden
+            # Haeufigkeit: gleiche Frage mit gleichem Team+Gruppe zaehlen
+            from collections import Counter
+            key_counts_ls = Counter((r["Team"], r["Dateigruppe"], r["Frage"]) for r in gap_rows)
+            for r in gap_rows:
+                r["Haeufigkeit"] = key_counts_ls[(r["Team"], r["Dateigruppe"], r["Frage"])]
+
+            # Wissensluecken-Tabelle: Reset-Filter anwenden
             if reset_timestamps:
                 filtered_gap_rows = []
                 for row in gap_rows:
@@ -700,9 +712,14 @@ class StatisticsPage(BasePage):
                     # Konvertiere row_date zu datetime für genauen Vergleich
                     row_dt = None
                     if row_date and row_date != "-":
-                        try:
-                            row_dt = datetime.strptime(row_date[:19], "%Y-%m-%d %H:%M:%S")
-                        except (ValueError, TypeError):
+                        # Datum im deutschen Format (DD.MM.YYYY HH:MM) oder ISO
+                        for fmt in ("%d.%m.%Y %H:%M", "%d.%m.%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+                            try:
+                                row_dt = datetime.strptime(row_date[:len(fmt)], fmt)
+                                break
+                            except (ValueError, TypeError):
+                                continue
+                        if row_dt is None:
                             try:
                                 row_dt = datetime.fromisoformat(row_date)
                             except (ValueError, TypeError):
@@ -730,12 +747,8 @@ class StatisticsPage(BasePage):
                 gap_rows = filtered_gap_rows
 
             gap_rows.sort(key=lambda r: r["Datum"], reverse=True)
-            # Datum in der Anzeige auf YYYY-MM-DD kürzen
-            for row in gap_rows:
-                if len(row.get("Datum", "")) > 10:
-                    row["Datum"] = row["Datum"][:10]
             gap_df = pd.DataFrame(gap_rows) if gap_rows else _df_empty(
-                ["Team", "Dateigruppe", "Frage", "Vorgeschlagenes Dokument", "Datum"]
+                ["Team", "Dateigruppe", "Frage", "Fehlendes Dokument", "Datum", "Haeufigkeit"]
             )
 
             # CSV-Download (nur Admin) — nach Team/User filtern
@@ -1265,13 +1278,24 @@ class StatisticsPage(BasePage):
                     keywords = [w.strip(punct) for w in words if len(w.strip(punct)) > 3][:3]
                     if keywords:
                         target_doc = "_".join(keywords) + ".pdf"
+                datum_str = "-"
+                if conv_date:
+                    try:
+                        datum_str = conv_date.strftime("%d.%m.%Y")
+                    except (AttributeError, ValueError):
+                        datum_str = str(conv_date)[:10]
                 rows.append({
                     "Team": ", ".join(teams) if teams else "-",
                     "Dateigruppe": ", ".join(groups) if groups else "-",
-                    "Frage": user_msg_text[:120] if user_msg_text else "-",
-                    "Vorgeschlagenes Dokument": target_doc,
-                    "Datum": str(conv_date)[:10] if conv_date else "-",
+                    "Frage": user_msg_text[:200] if user_msg_text else "-",
+                    "Fehlendes Dokument": target_doc,
+                    "Datum": datum_str,
                 })
+        # Haeufigkeit: gleiche Frage mit gleichem Team+Gruppe zaehlen
+        from collections import Counter
+        key_counts = Counter((r["Team"], r["Dateigruppe"], r["Frage"]) for r in rows)
+        for r in rows:
+            r["Haeufigkeit"] = key_counts[(r["Team"], r["Dateigruppe"], r["Frage"])]
         return rows
 
     def _row_visible_for_recipient(self, row: dict, allowed_teams: set, allowed_groups: set) -> bool:
@@ -1377,11 +1401,20 @@ class StatisticsPage(BasePage):
                 # Temp-CSV pro Empfaenger
                 csv_path = os.path.join(tempfile.gettempdir(), f"Wissensluecken_mail_{sent}.csv")
                 pd.DataFrame(filtered).to_csv(csv_path, index=False, sep=";", encoding="utf-8-sig")
+                # Gruppen/Team-Info für Betreff und Body
+                group_parts = []
+                if allowed_teams:
+                    group_parts.extend(sorted(allowed_teams))
+                if allowed_groups:
+                    group_parts.extend(sorted(allowed_groups))
+                group_info = ", ".join(group_parts[:3]) if group_parts else ""
                 send_gap_report(
                     smtp_host=smtp_host, smtp_port=smtp_port,
                     smtp_user=smtp_user, smtp_password=smtp_pass,
                     sender=smtp_sender, recipient=email,
                     csv_path=csv_path,
+                    gap_count=len(filtered),
+                    group_info=group_info,
                 )
                 sent += 1
             if sent > 0:
@@ -1396,7 +1429,7 @@ class StatisticsPage(BasePage):
             gr.update(value=30),
             gr.update(visible=False),
             pd.DataFrame([{"Team": "-", "Dateigruppe": "-",
-                           "Frage": "-", "Datum": "-", "Vorgeschlagenes Dokument": "-"}]),
+                           "Frage": "-", "Datum": "-", "Fehlendes Dokument": "-"}]),
             0, 0, 0,
             pd.DataFrame([{"Dokument": "-", "Team": "-", "Zitiert in Chats": "-"}]),
             pd.DataFrame([{"Dokument": "-", "Team": "-"}]),

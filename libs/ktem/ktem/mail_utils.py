@@ -19,17 +19,28 @@ def send_gap_report(
     sender: str,
     recipient: str,
     csv_path: str,
+    gap_count: int = 0,
+    group_info: str = "",
 ) -> bool:
     """Sendet den Wissensluecken-CSV-Report per E-Mail."""
     try:
         msg = MIMEMultipart()
         msg["From"] = sender
         msg["To"] = recipient
-        datum = datetime.now().strftime("%Y-%m-%d")
-        msg["Subject"] = f"Kaidoku Wissensluecken {datum}"
+        datum = datetime.now().strftime("%d.%m.%Y")
+        subject = f"Kaidoku Wissensluecken {datum}"
+        if group_info:
+            subject = f"Kaidoku Wissensluecken {group_info} - {datum}"
+        msg["Subject"] = subject
+
+        count_line = ""
+        if gap_count and gap_count > 0:
+            groups_hint = f" in {group_info}" if group_info else ""
+            count_line = f"<p>Es wurden <b>{gap_count} Wissensluecken</b>{groups_hint} gefunden (siehe CSV-Anhang).</p>"  # noqa: E501
 
         html_body = f"""<html><body style="font-family: Arial, Helvetica, sans-serif; font-size: 10pt;">
 <p>Anbei der Wissensluecken-Report vom {datum}.</p>
+{count_line}
 <p>Diese E-Mail wurde automatisch von kaidoku erstellt.</p>
 </body></html>"""
         msg.attach(MIMEText(html_body, "html", "utf-8"))
