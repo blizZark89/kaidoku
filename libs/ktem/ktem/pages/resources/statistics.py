@@ -352,8 +352,9 @@ class StatisticsPage(BasePage):
             self.mail_recipient_table = gr.DataFrame(
                 headers=["Benutzer", "Team", "Dateigruppe", "E-Mail"],
                 interactive=False,
-                label="Empfänger (Benutzer mit hinterlegter E-Mail)",
+                label="Empfänger (klicke auf eine Zeile zum Auswählen)",
             )
+            self.mail_selected_email = gr.State(value=None)
 
     def on_register_events(self):
         all_outputs = [
@@ -419,12 +420,12 @@ class StatisticsPage(BasePage):
 
         self.btn_mail_test.click(
             self.send_mail_test,
-            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
+            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group, self.mail_selected_email],
             outputs=[],
         )
         self.btn_mail_send.click(
             self.send_mail_now,
-            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
+            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group, self.mail_selected_email],
             outputs=[],
         )
         self.mail_user.change(
@@ -453,6 +454,11 @@ class StatisticsPage(BasePage):
             self._refresh_mail_recipients,
             inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
             outputs=[self.mail_recipient_table],
+        )
+        self.mail_recipient_table.select(
+            self._on_recipient_selected,
+            inputs=[self.mail_recipient_table],
+            outputs=[self.mail_selected_email],
         )
 
         self.btn_reset.click(
@@ -1157,8 +1163,15 @@ class StatisticsPage(BasePage):
         with Session(engine) as session:
             return self._build_mail_recipient_rows(session, mail_user, mail_team, mail_group)
 
-    def send_mail_test(self, user_id, mail_user, mail_team, mail_group):
-        """Sendet eine Test-Mail an die ausgewählten Empfänger."""
+    def _on_recipient_selected(self, table, ev: gr.SelectData):
+        """Merk dir die ausgewählte E-Mail aus der Empfänger-Tabelle."""
+        if ev.index and ev.index[0] < len(table):
+            row = table.iloc[ev.index[0]].to_dict()
+            return row.get("E-Mail", "").strip()
+        return None
+
+    def send_mail_test(self, user_id, mail_user, mail_team, mail_group, mail_selected_email=None):
+        """Sendet eine Test-Mail an den ausgewählten Empfänger."""
         if not user_id:
             gr.Warning("Nicht eingeloggt.")
             return
@@ -1170,26 +1183,28 @@ class StatisticsPage(BasePage):
         if not smtp_host or not smtp_user or not smtp_pass:
             gr.Warning("SMTP nicht konfiguriert (KH_SMTP_HOST, _USER, _PASSWORD in .env).")
             return
-        with Session(engine) as session:
-            recipients = self._resolve_mail_recipients(session, mail_user, mail_team, mail_group)
-        if not recipients:
-            gr.Warning("Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden. E-Mails können in der Benutzerverwaltung hinterlegt werden.")
-            return
+        # Wurde in der Tabelle ein Empfänger angeklickt?
+        if mail_selected_email and mail_selected_email != "-":
+            test_recipient = mail_selected_email
+        else:
+            with Session(engine) as session:
+                recipients = self._resolve_mail_recipients(session, mail_user, mail_team, mail_group)
+            if not recipients:
+                gr.Warning("Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden. E-Mails können in der Benutzerverwaltung hinterlegt werden.")
+                return
+            test_recipient = recipients[0]
         try:
-            for recipient in recipients:
-                send_gap_report(
-                    host=smtp_host, port=smtp_port,
-                    username=smtp_user, password=smtp_pass,
-                    sender=smtp_sender, recipient=recipient,
-                    subject="[Kaidoku] Test-Mail Wissenslücken",
-                    body="Dies ist eine Test-Mail. Der Mail-Versand für Wissenslücken funktioniert.",
-                    csv_path=None,
-                )
-            gr.Info(f"Test-Mail an {len(recipients)} Empfänger gesendet.")
+            send_gap_report(
+                smtp_host=smtp_host, smtp_port=smtp_port,
+                smtp_user=smtp_user, smtp_password=smtp_pass,
+                sender=smtp_sender, recipient=test_recipient,
+                csv_path=None,
+            )
+            gr.Info(f"Test-Mail an {test_recipient} gesendet.")
         except Exception as e:
             gr.Warning(f"Fehler beim Senden: {e}")
 
-    def send_mail_now(self, user_id, mail_user, mail_team, mail_group):
+    def send_mail_now(self, user_id, mail_user, mail_team, mail_group, mail_selected_email=None):
         """Sendet den aktuellen Wissenslücken-Report per Mail."""
         if not user_id:
             gr.Warning("Nicht eingeloggt.")
@@ -1207,7 +1222,11 @@ class StatisticsPage(BasePage):
             if not actor or not actor.is_admin:
                 gr.Warning("Nur für Admin.")
                 return
-            recipients = self._resolve_mail_recipients(session, mail_user, mail_team, mail_group)
+            # Wurde in der Tabelle ein Empfänger angeklickt?
+            if mail_selected_email and mail_selected_email != "-":
+                recipients = [mail_selected_email]
+            else:
+                recipients = self._resolve_mail_recipients(session, mail_user, mail_team, mail_group)
             if not recipients:
                 gr.Warning("Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden. E-Mails können in der Benutzerverwaltung hinterlegt werden.")
                 return
@@ -1276,11 +1295,9 @@ class StatisticsPage(BasePage):
             datum = datetime.utcnow().strftime("%d.%m.%Y")
             for recipient in recipients:
                 send_gap_report(
-                    host=smtp_host, port=smtp_port,
-                    username=smtp_user, password=smtp_pass,
+                    smtp_host=smtp_host, smtp_port=smtp_port,
+                    smtp_user=smtp_user, smtp_password=smtp_pass,
                     sender=smtp_sender, recipient=recipient,
-                    subject=f"[Kaidoku] Wissenslücken-Report {datum}",
-                    body=f"Anbei der Wissenslücken-Report vom {datum}.\n\n{len(rows)} Fragen ohne Antwort.",
                     csv_path=csv_path,
                 )
             gr.Info(f"Report mit {len(rows)} Lücken an {len(recipients)} Empfänger gesendet.")
