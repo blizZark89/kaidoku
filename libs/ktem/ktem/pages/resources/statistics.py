@@ -348,11 +348,12 @@ class StatisticsPage(BasePage):
                     return
                 for r in recipients:
                     with gr.Row(equal_height=True):
-                        gr.HTML(
-                            f"<div style='line-height:1.3;font-size:0.9em'><b>{r['Benutzer']}</b> — {r['E-Mail']}<br>Team: {r['Team']} | Gruppe: {r['Dateigruppe']}</div>",
+                        gr.Markdown(
+                            f"**{r['Benutzer']}** — {r['E-Mail']}  \\n*Team: {r['Team']} | Gruppe: {r['Dateigruppe']}*",
+                            scale=6,
                         )
-                        test_btn = gr.Button("Test", variant="secondary", size="sm", min_width=16)
-                        send_btn = gr.Button("Senden", variant="primary", size="sm", min_width=16)
+                        test_btn = gr.Button("Test", variant="secondary", size="sm", min_width=10, scale=1)
+                        send_btn = gr.Button("Senden", variant="primary", size="sm", min_width=10, scale=1)
                         # Closure captures the email for this row
                         test_btn.click(
                             fn=lambda email=r["E-Mail"]: self._send_test_to_one(email),
