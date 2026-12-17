@@ -346,12 +346,20 @@ class StatisticsPage(BasePage):
                 if not recipients:
                     gr.Markdown("_Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden._")
                     return
+                # Spaltenkopf
+                with gr.Row(equal_height=True):
+                    gr.Markdown("**Benutzer**", scale=2)
+                    gr.Markdown("**E-Mail**", scale=3)
+                    gr.Markdown("**Team**", scale=2)
+                    gr.Markdown("**Gruppe**", scale=3)
+                    gr.Markdown("", scale=1)
+                    gr.Markdown("", scale=1)
                 for r in recipients:
                     with gr.Row(equal_height=True):
-                        gr.Textbox(
-                            value=f"{r['Benutzer']} — {r['E-Mail']}  |  Team: {r['Team']}  |  Gruppe: {r['Dateigruppe']}",
-                            interactive=False, show_label=False, container=False, scale=8,
-                        )
+                        gr.Textbox(value=r['Benutzer'], interactive=False, show_label=False, container=False, scale=2)
+                        gr.Textbox(value=r['E-Mail'], interactive=False, show_label=False, container=False, scale=3)
+                        gr.Textbox(value=r['Team'], interactive=False, show_label=False, container=False, scale=2)
+                        gr.Textbox(value=r['Dateigruppe'], interactive=False, show_label=False, container=False, scale=3)
                         test_btn = gr.Button("Test", variant="secondary", size="sm", min_width=1, scale=1)
                         send_btn = gr.Button("Senden", variant="primary", size="sm", min_width=1, scale=1)
                         # Closure captures the email for this row
