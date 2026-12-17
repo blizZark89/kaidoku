@@ -340,22 +340,29 @@ class StatisticsPage(BasePage):
                     interactive=True,
                     scale=1,
                 )
-            with gr.Row():
-                self.mail_interval = gr.Dropdown(
-                    label="Intervall",
-                    choices=[("Aus", "off"), ("Täglich", "daily"), ("Wöchentlich", "weekly"), ("Monatlich", "monthly")],
-                    value="off",
-                    interactive=True,
-                    scale=2,
-                )
-                self.btn_mail_test = gr.Button("Test-Mail senden", variant="secondary", scale=1)
-                self.btn_mail_send = gr.Button("Jetzt senden", variant="primary", scale=1)
-            self.mail_recipient_table = gr.DataFrame(
-                headers=["Benutzer", "Team", "Dateigruppe", "E-Mail"],
-                interactive=False,
-                label="Empfänger (klicke auf eine Zeile zum Auswählen)",
-            )
-            self.mail_selected_email = gr.State(value=None)
+            @gr.render(inputs=[self.mail_user, self.mail_team, self.mail_group])
+            def _render_mail_recipients(mail_user, mail_team, mail_group):
+                recipients = self._get_mail_recipient_list(mail_user, mail_team, mail_group)
+                if not recipients:
+                    gr.Markdown("_Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden._")
+                    return
+                for r in recipients:
+                    with gr.Row():
+                        gr.Markdown(
+                            f"**{r['Benutzer']}** — {r['E-Mail']}<br>Team: {r['Team']} | Gruppe: {r['Dateigruppe']}",
+                            scale=4,
+                        )
+                        test_btn = gr.Button("Test-Mail", variant="secondary", size="sm", scale=1)
+                        send_btn = gr.Button("Senden", variant="primary", size="sm", scale=1)
+                        # Closure captures the email for this row
+                        test_btn.click(
+                            fn=lambda email=r["E-Mail"]: self._send_test_to_one(email),
+                            inputs=[], outputs=[],
+                        )
+                        send_btn.click(
+                            fn=lambda email=r["E-Mail"]: self._send_report_to_one(email),
+                            inputs=[], outputs=[],
+                        )
 
     def on_register_events(self):
         all_outputs = [
@@ -385,8 +392,6 @@ class StatisticsPage(BasePage):
             self.mail_user,
             self.mail_team,
             self.mail_group,
-            self.mail_interval,
-            self.mail_recipient_table,
         ]
 
         self.btn_refresh.click(
@@ -419,24 +424,10 @@ class StatisticsPage(BasePage):
             outputs=[self.reset_group],
         )
 
-        self.btn_mail_test.click(
-            self.send_mail_test,
-            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group, self.mail_selected_email],
-            outputs=[],
-        )
-        self.btn_mail_send.click(
-            self.send_mail_now,
-            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group, self.mail_selected_email],
-            outputs=[],
-        )
         self.mail_user.change(
             self._update_mail_teams,
             inputs=[self._app.user_id, self.mail_user],
             outputs=[self.mail_team, self.mail_group],
-        ).then(
-            self._refresh_mail_recipients,
-            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
-            outputs=[self.mail_recipient_table],
         )
         self.mail_team.change(
             self._update_mail_users,
@@ -446,20 +437,6 @@ class StatisticsPage(BasePage):
             self._update_mail_groups,
             inputs=[self._app.user_id, self.mail_user, self.mail_team],
             outputs=[self.mail_group],
-        ).then(
-            self._refresh_mail_recipients,
-            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
-            outputs=[self.mail_recipient_table],
-        )
-        self.mail_group.change(
-            self._refresh_mail_recipients,
-            inputs=[self._app.user_id, self.mail_user, self.mail_team, self.mail_group],
-            outputs=[self.mail_recipient_table],
-        )
-        self.mail_recipient_table.select(
-            self._on_recipient_selected,
-            inputs=[self.mail_recipient_table],
-            outputs=[self.mail_selected_email],
         )
 
         self.btn_reset.click(
@@ -848,8 +825,6 @@ class StatisticsPage(BasePage):
                 gr.update(choices=self._build_mail_user_choices(session, names, is_admin), value="__all__", visible=is_admin),
                 gr.update(choices=[("Alle Teams", "__all__")], value="__all__", visible=is_admin),
                 gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__", visible=is_admin),
-                gr.update(value=mail_settings.get("interval", "off"), visible=is_admin),
-                self._build_mail_recipient_rows(session, "__all__", "__all__", "__all__"),
             )
 
     def _load_reset_timestamps(self, user_id: str) -> dict[str, str]:
@@ -1184,6 +1159,123 @@ class StatisticsPage(BasePage):
         rows.sort(key=lambda r: r["Benutzer"])
         return pd.DataFrame(rows)
 
+    def _get_mail_recipient_list(self, mail_user, mail_team, mail_group) -> list[dict]:
+        """Liefert Liste von Empfaenger-Dicts fuer die UI (ohne DB-Session overhead)."""
+        with Session(engine) as session:
+            return self._build_mail_recipient_dicts(session, mail_user or "__all__", mail_team or "__all__", mail_group or "__all__")
+
+    def _build_mail_recipient_dicts(self, session, user_filter: str, team_filter: str, group_filter: str) -> list[dict]:
+        """Baut Empfaenger-Liste mit (Benutzer, Team, Gruppe, E-Mail)."""
+        rows = []
+        team_names = _resolve_team_names(session)
+        group_names, team_group_map = _resolve_group_names(session)
+        users = session.exec(select(User)).all()
+        for u in users:
+            if user_filter and user_filter != "__all__":
+                if u.id != user_filter:
+                    continue
+            stmt = select(Settings).where(Settings.user == u.id)
+            settings_row = session.exec(stmt).first()
+            user_email = ""
+            if settings_row and settings_row.setting:
+                user_email = settings_row.setting.get("user_email", "").strip()
+            if not user_email:
+                continue
+            ua = session.exec(select(UserAccess).where(UserAccess.user_id == u.id)).first()
+            team_label = "-"
+            user_team_ids = []
+            if ua and ua.team_id:
+                user_team_ids = ua.team_id.split("|") if isinstance(ua.team_id, str) else [ua.team_id]
+                team_labels = [team_names.get(tid, tid) for tid in user_team_ids if tid]
+                team_label = ", ".join(team_labels) if team_labels else "-"
+            if team_filter and team_filter != "__all__":
+                if team_filter not in user_team_ids:
+                    continue
+            user_groups = self._get_user_groups(session, u.id, group_names, team_group_map)
+            group_label = ", ".join(sorted(user_groups)) if user_groups else "-"
+            if group_filter and group_filter != "__all__":
+                if group_filter not in user_groups:
+                    continue
+            rows.append({
+                "Benutzer": u.username,
+                "Team": team_label,
+                "Dateigruppe": group_label,
+                "E-Mail": user_email,
+            })
+        if not rows:
+            return []
+        rows.sort(key=lambda r: r["Benutzer"])
+        return rows
+
+    def _send_test_to_one(self, email: str):
+        """Sendet eine Test-Mail an einen einzelnen Empfaenger."""
+        try:
+            smtp_host = getattr(flowsettings, "KH_SMTP_HOST", "")
+            if not smtp_host:
+                gr.Warning("SMTP nicht konfiguriert.")
+                return
+            smtp_port = int(getattr(flowsettings, "KH_SMTP_PORT", "587"))
+            smtp_user = getattr(flowsettings, "KH_SMTP_USER", "")
+            smtp_pass = getattr(flowsettings, "KH_SMTP_PASSWORD", "")
+            smtp_sender = getattr(flowsettings, "KH_SMTP_SENDER", smtp_user)
+            send_gap_report(
+                smtp_host=smtp_host, smtp_port=smtp_port,
+                smtp_user=smtp_user, smtp_password=smtp_pass,
+                sender=smtp_sender, recipient=email,
+                csv_path=None,
+            )
+            gr.Info(f"Test-Mail an {email} gesendet.")
+        except Exception as e:
+            gr.Warning(f"Fehler beim Senden: {e}")
+
+    def _send_report_to_one(self, email: str):
+        """Sendet den Wissensluecken-Report an einen einzelnen Empfaenger."""
+        smtp_host = getattr(flowsettings, "KH_SMTP_HOST", "")
+        if not smtp_host:
+            gr.Warning("SMTP nicht konfiguriert.")
+            return
+        smtp_port = int(getattr(flowsettings, "KH_SMTP_PORT", "587"))
+        smtp_user = getattr(flowsettings, "KH_SMTP_USER", "")
+        smtp_pass = getattr(flowsettings, "KH_SMTP_PASSWORD", "")
+        smtp_sender = getattr(flowsettings, "KH_SMTP_SENDER", smtp_user)
+        with Session(engine) as session:
+            recipient_info = self._resolve_recipient_info(session, [email])
+            if not recipient_info:
+                gr.Warning(f"Keine Benutzerdaten fuer {email}.")
+                return
+            team_names = _resolve_team_names(session)
+            group_names, team_group_map = _resolve_group_names(session)
+            all_gap_rows = self._collect_all_gaps(session, team_names, group_names)
+        if not all_gap_rows:
+            gr.Info("Keine Wissensluecken vorhanden.")
+            return
+        info = recipient_info.get(email, {})
+        allowed_teams = info.get("teams", set())
+        allowed_groups = info.get("groups", set())
+        filtered = [
+            row for row in all_gap_rows
+            if self._row_visible_for_recipient(row, allowed_teams, allowed_groups)
+        ]
+        if not filtered:
+            gr.Info(f"Keine Wissensluecken fuer {email}.")
+            return
+        try:
+            csv_path = os.path.join(tempfile.gettempdir(), f"Wissensluecken_{email}.csv")
+            pd.DataFrame(filtered).to_csv(csv_path, index=False, sep=";", encoding="utf-8-sig")
+            group_parts = list(sorted(allowed_teams)) + list(sorted(allowed_groups))
+            group_info = ", ".join(group_parts[:3]) if group_parts else ""
+            send_gap_report(
+                smtp_host=smtp_host, smtp_port=smtp_port,
+                smtp_user=smtp_user, smtp_password=smtp_pass,
+                sender=smtp_sender, recipient=email,
+                csv_path=csv_path,
+                gap_count=len(filtered),
+                group_info=group_info,
+            )
+            gr.Info(f"Report an {email} gesendet ({len(filtered)} Luecken).")
+        except Exception as e:
+            gr.Warning(f"Fehler beim Senden: {e}")
+
     def _refresh_mail_recipients(self, user_id, mail_user, mail_team, mail_group):
         """Aktualisiert die Empfänger-Tabelle."""
         if not user_id:
@@ -1446,6 +1538,4 @@ class StatisticsPage(BasePage):
             gr.update(choices=[("Alle Benutzer", "__all__")], visible=False),
             gr.update(choices=[("Alle Teams", "__all__")], visible=False),
             gr.update(choices=[("Alle Gruppen", "__all__")], visible=False),
-            gr.update(value="off", visible=False),
-            pd.DataFrame([{"Benutzer": "-", "Team": "-", "Dateigruppe": "-", "E-Mail": "-"}]),
         )
