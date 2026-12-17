@@ -24,6 +24,7 @@ from ktem.authz import (
     upsert_user_access,
 )
 from ktem.db.models import Settings, Team, User, UserAccess, engine
+from ktem.pages.resources.statistics import _resolve_group_names
 from sqlalchemy import inspect, text
 from sqlmodel import Session, select
 from theflow.settings import settings as flowsettings
@@ -280,6 +281,18 @@ class UserManagement(BasePage):
                     value=[],
                     multiselect=True,
                 )
+                self.mail_teams_edit = gr.Dropdown(
+                    label="Mail-Teams (leer = alle Teams des Benutzers)",
+                    choices=[],
+                    value=[],
+                    multiselect=True,
+                )
+                self.mail_groups_edit = gr.Dropdown(
+                    label="Mail-Gruppen (leer = alle Gruppen des Benutzers)",
+                    choices=[],
+                    value=[],
+                    multiselect=True,
+                )
                 self.default_team_edit = gr.Dropdown(
                     label="Standardteam",
                     choices=[("Kein Standardteam", "")],
@@ -313,6 +326,18 @@ class UserManagement(BasePage):
             )
             self.team_new = gr.Dropdown(
                 label="Teams",
+                choices=[],
+                value=[],
+                multiselect=True,
+            )
+            self.mail_teams_new = gr.Dropdown(
+                label="Mail-Teams (leer = alle Teams des Benutzers)",
+                choices=[],
+                value=[],
+                multiselect=True,
+            )
+            self.mail_groups_new = gr.Dropdown(
+                label="Mail-Gruppen (leer = alle Gruppen des Benutzers)",
                 choices=[],
                 value=[],
                 multiselect=True,
@@ -365,6 +390,8 @@ class UserManagement(BasePage):
                 self.can_read_new,
                 self.can_upload_new,
                 self.email_new,
+                self.mail_teams_new,
+                self.mail_groups_new,
             ],
             outputs=[self.usn_new, self.pwd_new, self.pwd_cnf_new],
         ).then(
@@ -408,6 +435,8 @@ class UserManagement(BasePage):
                 self.pwd_cnf_edit,
                 self.role_edit,
                 self.team_edit,
+                self.mail_teams_edit,
+                self.mail_groups_edit,
                 self.default_team_edit,
                 self.can_read_edit,
                 self.can_upload_edit,
@@ -454,6 +483,8 @@ class UserManagement(BasePage):
                 self.pwd_cnf_edit,
                 self.role_edit,
                 self.team_edit,
+                self.mail_teams_edit,
+                self.mail_groups_edit,
                 self.default_team_edit,
                 self.can_read_edit,
                 self.can_upload_edit,
@@ -577,6 +608,8 @@ class UserManagement(BasePage):
         can_read,
         can_upload,
         email="",
+        mail_teams=None,
+        mail_groups=None,
     ):
         team_ids = team_ids or []
         errors = validate_username(usn)
@@ -659,8 +692,8 @@ class UserManagement(BasePage):
                 default_team_id=normalized_default_team_id,
                 created_by=actor.user.id,
             )
-            # E-Mail in Settings speichern
-            if email and email.strip():
+            # E-Mail, Mail-Teams und Mail-Gruppen in Settings speichern
+            if email and email.strip() or mail_teams or mail_groups:
                 stmt = select(Settings).where(Settings.user == user.id)
                 stg_row = session.exec(stmt).first()
                 if not stg_row:
@@ -668,7 +701,12 @@ class UserManagement(BasePage):
                     session.add(stg_row)
                     session.commit()
                 stg = dict(stg_row.setting or {})
-                stg["user_email"] = email.strip()
+                if email and email.strip():
+                    stg["user_email"] = email.strip()
+                if mail_teams is not None:
+                    stg["mail_teams"] = list(mail_teams)
+                if mail_groups is not None:
+                    stg["mail_groups"] = list(mail_groups)
                 stg_row.setting = stg
                 session.add(stg_row)
                 session.commit()
@@ -760,6 +798,8 @@ class UserManagement(BasePage):
                 gr.update(value=""),
                 gr.update(value=ROLE_USER),
                 gr.update(value=[], choices=[]),
+                gr.update(value=[], choices=[]),
+                gr.update(value=[], choices=[]),
                 gr.update(value="", choices=[("Kein Standardteam", "")]),
                 gr.update(value=True),
                 gr.update(value=False),
@@ -786,17 +826,28 @@ class UserManagement(BasePage):
                     gr.update(value=""),
                     gr.update(value=ROLE_USER),
                     gr.update(value=[], choices=choices),
+                    gr.update(value=[], choices=choices),
+                    gr.update(value=[], choices=choices),
                     gr.update(value="", choices=default_choices),
                     gr.update(value=True),
                     gr.update(value=False),
                 )
 
-            # E-Mail aus Settings laden
+            # E-Mail, Mail-Teams und Mail-Gruppen aus Settings laden
             email_value = ""
+            mail_teams_value = []
+            mail_groups_value = []
             from ktem.db.models import Settings as _Settings
             settings_row = session.exec(select(_Settings).where(_Settings.user == selected_user_id)).first()
             if settings_row and settings_row.setting:
                 email_value = settings_row.setting.get("user_email", "")
+                mail_teams_value = settings_row.setting.get("mail_teams", [])
+                mail_groups_value = settings_row.setting.get("mail_groups", [])
+
+            # Mail-Teams/-Gruppen Dropdown-Choices aus Team-/Gruppen-Liste
+            group_names, _ = _resolve_group_names(session)
+            mail_team_choices = [(t.name, t.id) for t in session.exec(select(Team)).all()]
+            mail_group_choices = [(gn, gn) for gn in sorted(group_names.values())]
 
             return (
                 gr.update(visible=True),
@@ -810,6 +861,8 @@ class UserManagement(BasePage):
                 gr.update(value=""),
                 gr.update(value=access.role),
                 gr.update(value=parse_team_ids(access.team_id), choices=choices),
+                gr.update(value=mail_teams_value, choices=mail_team_choices),
+                gr.update(value=mail_groups_value, choices=mail_group_choices),
                 gr.update(value=access.default_team_id or "", choices=default_choices),
                 gr.update(value=access.can_read),
                 gr.update(value=access.can_upload),
@@ -834,6 +887,8 @@ class UserManagement(BasePage):
         can_read,
         can_upload,
         email="",
+        mail_teams=None,
+        mail_groups=None,
     ):
         team_ids = team_ids or []
         errors = validate_username(usn)
@@ -932,13 +987,18 @@ class UserManagement(BasePage):
                 can_upload=can_upload_norm,
                 default_team_id=normalized_default_team_id,
             )
-            # E-Mail in Settings speichern
-            if email and email.strip():
+            # E-Mail, Mail-Teams und Mail-Gruppen in Settings speichern
+            if email and email.strip() or mail_teams or mail_groups:
                 stmt = select(Settings).where(Settings.user == target_user.id)
                 stg_row = session.exec(stmt).first()
                 if stg_row:
                     stg = dict(stg_row.setting or {})
-                    stg["user_email"] = email.strip()
+                    if email and email.strip():
+                        stg["user_email"] = email.strip()
+                    if mail_teams is not None:
+                        stg["mail_teams"] = list(mail_teams)
+                    if mail_groups is not None:
+                        stg["mail_groups"] = list(mail_groups)
                     stg_row.setting = stg
                     session.add(stg_row)
                     session.commit()

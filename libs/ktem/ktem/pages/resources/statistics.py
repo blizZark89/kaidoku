@@ -351,8 +351,8 @@ class StatisticsPage(BasePage):
                         gr.HTML(
                             f"<div style='line-height:1.4'><b>{r['Benutzer']}</b> — {r['E-Mail']}<br><small>Team: {r['Team']} | Gruppe: {r['Dateigruppe']}</small></div>",
                         )
-                        test_btn = gr.Button("Test-Mail", variant="secondary", size="sm", min_width=40)
-                        send_btn = gr.Button("Senden", variant="primary", size="sm", min_width=40)
+                        test_btn = gr.Button("Test", variant="secondary", size="sm", min_width=20)
+                        send_btn = gr.Button("Senden", variant="primary", size="sm", min_width=20)
                         # Closure captures the email for this row
                         test_btn.click(
                             fn=lambda email=r["E-Mail"]: self._send_test_to_one(email),
@@ -1307,16 +1307,34 @@ class StatisticsPage(BasePage):
             uid = email_to_user.get(email)
             if not uid:
                 continue
-            # Teams des Benutzers
-            user_teams = set()
-            ua = session.exec(select(UserAccess).where(UserAccess.user_id == uid)).first()
-            if ua and ua.team_id:
-                for tid in ua.team_id.split("|"):
+            # Explizite Mail-Teams/-Gruppen aus Settings laden
+            stmt = select(Settings).where(Settings.user == uid)
+            settings_row = session.exec(stmt).first()
+            explicit_teams = []
+            explicit_groups = []
+            if settings_row and settings_row.setting:
+                explicit_teams = settings_row.setting.get("mail_teams", [])
+                explicit_groups = settings_row.setting.get("mail_groups", [])
+            # Teams: explizite Liste oder automatisch aus UserAccess
+            if explicit_teams:
+                user_teams = set()
+                for tid in explicit_teams:
                     tname = team_names.get(tid, tid)
                     if tname:
                         user_teams.add(tname)
-            # Gruppen des Benutzers
-            user_groups = self._get_user_groups(session, uid, group_names, team_group_map)
+            else:
+                user_teams = set()
+                ua = session.exec(select(UserAccess).where(UserAccess.user_id == uid)).first()
+                if ua and ua.team_id:
+                    for tid in ua.team_id.split("|"):
+                        tname = team_names.get(tid, tid)
+                        if tname:
+                            user_teams.add(tname)
+            # Gruppen: explizite Liste oder automatisch aus Conversations
+            if explicit_groups:
+                user_groups = set(explicit_groups)
+            else:
+                user_groups = self._get_user_groups(session, uid, group_names, team_group_map)
             info[email] = {"teams": user_teams, "groups": user_groups}
         return info
 
