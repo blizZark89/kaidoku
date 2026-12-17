@@ -348,9 +348,8 @@ class StatisticsPage(BasePage):
                     return
                 for r in recipients:
                     with gr.Row(equal_height=True):
-                        gr.Markdown(
-                            f"**{r['Benutzer']}** — {r['E-Mail']}  \\n*Team: {r['Team']} | Gruppe: {r['Dateigruppe']}*",
-                            scale=6,
+                        gr.HTML(
+                            f"<div style='line-height:1.4'><b>{r['Benutzer']}</b> — {r['E-Mail']}<br>Team: {r['Team']} | Gruppe: {r['Dateigruppe']}</div>"
                         )
                         test_btn = gr.Button("Test", variant="secondary", size="sm", min_width=10, scale=1)
                         send_btn = gr.Button("Senden", variant="primary", size="sm", min_width=10, scale=1)
