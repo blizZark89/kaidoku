@@ -225,7 +225,7 @@ class StatisticsPage(BasePage):
                     interactive=True,
                     scale=3,
                 )
-                self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1)
+                self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1, min_width=40)
             self.gap_table = gr.DataFrame(
                 headers=["Team", "Dateigruppe", "Frage", "Vorgeschlagenes Dokument", "Datum"],
                 interactive=False,
@@ -347,13 +347,12 @@ class StatisticsPage(BasePage):
                     gr.Markdown("_Keine Empfänger mit hinterlegter E-Mail-Adresse gefunden._")
                     return
                 for r in recipients:
-                    with gr.Row():
-                        gr.Markdown(
-                            f"**{r['Benutzer']}** — {r['E-Mail']}<br>Team: {r['Team']} | Gruppe: {r['Dateigruppe']}",
-                            scale=4,
+                    with gr.Row(equal_height=True):
+                        gr.HTML(
+                            f"<div style='line-height:1.4'><b>{r['Benutzer']}</b> — {r['E-Mail']}<br><small>Team: {r['Team']} | Gruppe: {r['Dateigruppe']}</small></div>",
                         )
-                        test_btn = gr.Button("Test-Mail", variant="secondary", size="sm", scale=1)
-                        send_btn = gr.Button("Senden", variant="primary", size="sm", scale=1)
+                        test_btn = gr.Button("Test-Mail", variant="secondary", size="sm", min_width=40)
+                        send_btn = gr.Button("Senden", variant="primary", size="sm", min_width=40)
                         # Closure captures the email for this row
                         test_btn.click(
                             fn=lambda email=r["E-Mail"]: self._send_test_to_one(email),
