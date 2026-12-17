@@ -225,7 +225,7 @@ class StatisticsPage(BasePage):
                     interactive=True,
                     scale=3,
                 )
-                self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1, elem_classes=["refresh-btn"])
+                self.btn_refresh = gr.Button("Aktualisieren", variant="primary", scale=1)
             self.gap_table = gr.DataFrame(
                 headers=["Team", "Dateigruppe", "Frage", "Vorgeschlagenes Dokument", "Datum"],
                 interactive=False,
@@ -292,8 +292,7 @@ class StatisticsPage(BasePage):
                     scale=2,
                 )
                 self.btn_reset = gr.Button(
-                    "Zurücksetzen", variant="stop",
-                    elem_classes=["reset-btn"], scale=1,
+                    "Zurücksetzen", variant="stop", scale=1,
                 )
 
         # ── Export ──
@@ -349,8 +348,8 @@ class StatisticsPage(BasePage):
                     interactive=True,
                     scale=2,
                 )
-                self.btn_mail_test = gr.Button("Test-Mail senden", variant="secondary", elem_classes=["mail-btn"])
-                self.btn_mail_send = gr.Button("Jetzt senden", variant="primary", elem_classes=["mail-btn"])
+                self.btn_mail_test = gr.Button("Test-Mail senden", variant="secondary", scale=1)
+                self.btn_mail_send = gr.Button("Jetzt senden", variant="primary", scale=1)
             self.mail_recipient_table = gr.DataFrame(
                 headers=["Benutzer", "Team", "Dateigruppe", "E-Mail"],
                 interactive=False,
