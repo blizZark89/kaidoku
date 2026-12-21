@@ -348,12 +348,12 @@ class StatisticsPage(BasePage):
                     return
                 # Spaltenkopf
                 with gr.Row(equal_height=True):
-                    gr.Markdown("**Benutzer**", scale=2)
-                    gr.Markdown("**E-Mail**", scale=3)
-                    gr.Markdown("**Team**", scale=2)
-                    gr.Markdown("**Gruppe**", scale=3)
-                    gr.Markdown("", scale=1)
-                    gr.Markdown("", scale=1)
+                    gr.HTML("<b>Benutzer</b>")
+                    gr.HTML("<b>E-Mail</b>")
+                    gr.HTML("<b>Team</b>")
+                    gr.HTML("<b>Gruppe</b>")
+                    gr.HTML("")
+                    gr.HTML("")
                 for r in recipients:
                     with gr.Row(equal_height=True):
                         gr.Textbox(value=r['Benutzer'], interactive=False, show_label=False, container=False, scale=2)
@@ -569,13 +569,14 @@ class StatisticsPage(BasePage):
                 # Team+Gruppe aus selected extrahieren
                 selected_info = _extract_selected_data(ds)
 
-                for r_idx, retrieval_html in enumerate(retrieval_msgs):
-                    html = str(retrieval_html) if retrieval_html else ""
-                    # Prüfe auch die Bot-Antwort (z.B. "nicht in den Kontexten")
-                    # messages ist eine Liste von [Frage, Antwort]-Paaren
+                # Wissensluecken erkennen: retrieval-basierte und direkte LLM-Antworten
+                num_pairs = len(retrieval_msgs) if retrieval_msgs else (len(messages) // 2)
+                for r_idx in range(num_pairs):
+                    html = str(retrieval_msgs[r_idx]) if r_idx < len(retrieval_msgs) and retrieval_msgs[r_idx] else ""
                     bot_answer = ""
+                    user_msg_text = ""
                     if r_idx < len(messages):
-                        _, bot_answer = _message_pair(messages, r_idx)
+                        user_msg_text, bot_answer = _message_pair(messages, r_idx)
                     is_no_hit = (
                         "Keine Treffer" in html
                         or "No evidence" in html
@@ -592,14 +593,8 @@ class StatisticsPage(BasePage):
                                 if s in existing_sources:
                                     doc_citation_counts[s] = doc_citation_counts.get(s, 0) + 1
 
-                    # Wissenslücken: Keine Treffer sammeln
+                    # Wissensluecken: Keine Treffer sammeln
                     if is_no_hit:
-                        user_msg_text = ""
-                        for mi, mtext in user_msgs:
-                            if mi == r_idx:
-                                user_msg_text = mtext
-                                break
-
                         teams = []
                         groups = []
                         for _ik, sd in selected_info.items():
@@ -1401,8 +1396,9 @@ class StatisticsPage(BasePage):
             retrieval_msgs = ds.get("retrieval_messages", [])
             conv_date = getattr(c, "date_updated", None) or getattr(c, "date_created", None)
             selected_info = _extract_selected_data(ds)
-            for r_idx, retrieval_html in enumerate(retrieval_msgs):
-                html = str(retrieval_html) if retrieval_html else ""
+            num_pairs = len(retrieval_msgs) if retrieval_msgs else (len(messages) // 2)
+            for r_idx in range(num_pairs):
+                html = str(retrieval_msgs[r_idx]) if r_idx < len(retrieval_msgs) and retrieval_msgs[r_idx] else ""
                 user_msg_text = ""
                 bot_answer = ""
                 if r_idx < len(messages):
