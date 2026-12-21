@@ -570,7 +570,7 @@ class StatisticsPage(BasePage):
                 selected_info = _extract_selected_data(ds)
 
                 # Wissensluecken erkennen: retrieval-basierte und direkte LLM-Antworten
-                num_pairs = len(retrieval_msgs) if retrieval_msgs else (len(messages) // 2)
+                num_pairs = len(retrieval_msgs) if retrieval_msgs else len(messages)
                 for r_idx in range(num_pairs):
                     html = str(retrieval_msgs[r_idx]) if r_idx < len(retrieval_msgs) and retrieval_msgs[r_idx] else ""
                     bot_answer = ""
@@ -1396,7 +1396,7 @@ class StatisticsPage(BasePage):
             retrieval_msgs = ds.get("retrieval_messages", [])
             conv_date = getattr(c, "date_updated", None) or getattr(c, "date_created", None)
             selected_info = _extract_selected_data(ds)
-            num_pairs = len(retrieval_msgs) if retrieval_msgs else (len(messages) // 2)
+            num_pairs = len(retrieval_msgs) if retrieval_msgs else len(messages)
             for r_idx in range(num_pairs):
                 html = str(retrieval_msgs[r_idx]) if r_idx < len(retrieval_msgs) and retrieval_msgs[r_idx] else ""
                 user_msg_text = ""
