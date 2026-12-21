@@ -844,6 +844,22 @@ class UserManagement(BasePage):
                 mail_teams_value = settings_row.setting.get("mail_teams", [])
                 mail_groups_value = settings_row.setting.get("mail_groups", [])
 
+            # Keyuser: E-Mail nur fuer sich selbst und Team-Mitglieder sichtbar
+            is_key_user = bool(actor.is_key_user) if actor else False
+            can_see_email = is_admin
+            if is_key_user and not is_admin:
+                # Pruefe ob selected_user im gleichen Team ist
+                selected_ua = session.exec(select(UserAccess).where(UserAccess.user_id == selected_user_id)).first()
+                actor_ua = session.exec(select(UserAccess).where(UserAccess.user_id == actor_user_id)).first()
+                if selected_ua and actor_ua and selected_ua.team_id and actor_ua.team_id:
+                    selected_teams = set(selected_ua.team_id.split("|"))
+                    actor_teams = set(actor_ua.team_id.split("|"))
+                    if selected_teams.intersection(actor_teams):
+                        can_see_email = True
+                # Auch eigene E-Mail sichtbar
+                if selected_user_id == actor_user_id:
+                    can_see_email = True
+
             # Mail-Teams/-Gruppen Dropdown-Choices aus Team-/Gruppen-Liste
             group_names, _ = _resolve_group_names(session)
             mail_team_choices = [(t.name, t.id) for t in session.exec(select(Team)).all()]
@@ -855,7 +871,7 @@ class UserManagement(BasePage):
                 gr.update(visible=True),
                 gr.update(visible=False),
                 gr.update(visible=False),
-                gr.update(value=email_value, visible=is_admin),
+                gr.update(value=email_value, visible=can_see_email),
                 gr.update(value=user.username),
                 gr.update(value=""),
                 gr.update(value=""),

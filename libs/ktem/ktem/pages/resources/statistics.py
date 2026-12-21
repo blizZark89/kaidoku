@@ -829,10 +829,10 @@ class StatisticsPage(BasePage):
                 gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, filter_team), value="__all__", visible=is_admin),
                 gr.update(visible=is_admin),
                 gr.update(visible=is_admin),
-                gr.update(visible=is_admin),
-                gr.update(choices=self._build_mail_user_choices(session, names, is_admin), value="__all__", visible=is_admin),
-                gr.update(choices=[("Alle Teams", "__all__")], value="__all__", visible=is_admin),
-                gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__", visible=is_admin),
+                gr.update(visible=is_privileged),
+                gr.update(choices=self._build_mail_user_choices(session, names, is_admin, actor=actor), value="__all__", visible=is_privileged),
+                gr.update(choices=[("Alle Teams", "__all__")], value="__all__", visible=is_privileged),
+                gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__", visible=is_privileged),
             )
 
     def _load_reset_timestamps(self, user_id: str) -> dict[str, str]:
@@ -1043,11 +1043,12 @@ class StatisticsPage(BasePage):
             return gr.update(choices=[("Alle Benutzer", "__all__")], value="__all__")
         with Session(engine) as session:
             actor = get_access_context(session, user_id)
-            if not actor or not actor.is_admin:
+            if not actor or not (actor.is_admin or actor.is_key_user):
                 return gr.update(choices=[("Alle Benutzer", "__all__")], value="__all__")
             names = _resolve_user_names(session)
+            is_admin = bool(actor.is_admin)
             return gr.update(
-                choices=self._build_mail_user_choices(session, names, True, team_filter or ""),
+                choices=self._build_mail_user_choices(session, names, is_admin, team_filter or "", actor=actor),
                 value="__all__",
             )
 
@@ -1057,19 +1058,26 @@ class StatisticsPage(BasePage):
             return gr.update(choices=[("Alle Teams", "__all__")], value="__all__"), gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
         with Session(engine) as session:
             actor = get_access_context(session, user_id)
-            if not actor or not actor.is_admin:
+            if not actor or not (actor.is_admin or actor.is_key_user):
                 return gr.update(choices=[("Alle Teams", "__all__")], value="__all__"), gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
             team_names = _resolve_team_names(session)
+            # Keyuser: nur eigene Teams
+            if actor.is_key_user and not actor.is_admin:
+                allowed_team_ids = set(actor.team_ids)
+            else:
+                allowed_team_ids = set(team_names.keys())
             if mail_user and mail_user != "__all__":
                 user_team_ids = self._get_user_teams(session, mail_user)
                 team_choices = [("Alle Teams", "__all__")]
                 for tid in user_team_ids:
-                    tname = team_names.get(tid, tid)
-                    team_choices.append((tname, tname))
+                    if tid in allowed_team_ids:
+                        tname = team_names.get(tid, tid)
+                        team_choices.append((tname, tname))
             else:
                 team_choices = [("Alle Teams", "__all__")]
                 for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
-                    team_choices.append((tname, tname))
+                    if tid in allowed_team_ids:
+                        team_choices.append((tname, tname))
         return gr.update(choices=team_choices, value="__all__"), gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
 
     def _update_mail_groups(self, user_id, mail_user, team_filter):
@@ -1078,7 +1086,7 @@ class StatisticsPage(BasePage):
             return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
         with Session(engine) as session:
             actor = get_access_context(session, user_id)
-            if not actor or not actor.is_admin:
+            if not actor or not (actor.is_admin or actor.is_key_user):
                 return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
             group_names, team_group_map = _resolve_group_names(session)
             team_id = None
@@ -1103,13 +1111,27 @@ class StatisticsPage(BasePage):
                 choices.append((gname, gname))
         return gr.update(choices=choices, value="__all__")
 
-    def _build_mail_user_choices(self, session, names: dict, is_admin: bool, team_filter: str = "") -> list:
+    def _build_mail_user_choices(self, session, names: dict, is_admin: bool, team_filter: str = "", actor=None) -> list:
         """Baut die Benutzer-Auswahl: alle Benutzer, optional nach Team gefiltert."""
         choices = [("Alle Benutzer", "__all__")]
-        if not is_admin:
+        if actor is None:
             return choices
+        if not is_admin and not (actor and actor.is_key_user):
+            return choices
+        # Keyuser: nur Benutzer aus eigenen Teams
+        allowed_team_ids = set()
+        if actor.is_key_user and not actor.is_admin:
+            allowed_team_ids = set(actor.team_ids)
         users = session.exec(select(User)).all()
         for u in sorted(users, key=lambda x: x.username.lower()):
+            # Keyuser-Filter: nur Benutzer aus den eigenen Teams
+            if allowed_team_ids and not actor.is_admin:
+                ua = session.exec(select(UserAccess).where(UserAccess.user_id == u.id)).first()
+                if not ua or not ua.team_id:
+                    continue
+                user_team_ids = set(ua.team_id.split("|"))
+                if not allowed_team_ids.intersection(user_team_ids):
+                    continue
             # Team-Filter
             if team_filter and team_filter != "__all__":
                 ua = session.exec(select(UserAccess).where(UserAccess.user_id == u.id)).first()
@@ -1481,8 +1503,8 @@ class StatisticsPage(BasePage):
             return
         with Session(engine) as session:
             actor = get_access_context(session, user_id)
-            if not actor or not actor.is_admin:
-                gr.Warning("Nur fuer Admin.")
+            if not actor or not (actor.is_admin or actor.is_key_user):
+                gr.Warning("Nur fuer Admin und Keyuser.")
                 return
             if mail_selected_email and mail_selected_email != "-":
                 recipients = [mail_selected_email]
