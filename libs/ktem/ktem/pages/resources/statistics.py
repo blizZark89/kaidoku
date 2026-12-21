@@ -825,10 +825,10 @@ class StatisticsPage(BasePage):
                 gr.update(choices=team_choices, visible=team_visible),
                 gr.update(choices=user_choices, visible=user_visible),
                 gr.update(visible=is_privileged),
-                gr.update(choices=self._build_reset_team_choices(team_names, is_admin), value="__all__", visible=is_admin),
-                gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, filter_team), value="__all__", visible=is_admin),
-                gr.update(visible=is_admin),
-                gr.update(visible=is_admin),
+                gr.update(choices=self._build_reset_team_choices(team_names, is_admin, actor=actor), value="__all__", visible=is_privileged),
+                gr.update(choices=self._build_reset_group_choices(group_names, team_group_map, is_admin, filter_team, actor=actor), value="__all__", visible=is_privileged),
+                gr.update(visible=is_privileged),
+                gr.update(visible=is_privileged),
                 gr.update(visible=is_privileged),
                 gr.update(choices=self._build_mail_user_choices(session, names, is_admin, actor=actor), value="__all__", visible=is_privileged),
                 gr.update(choices=[("Alle Teams", "__all__")], value="__all__", visible=is_privileged),
@@ -864,9 +864,10 @@ class StatisticsPage(BasePage):
             return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
         with Session(engine) as session:
             actor = get_access_context(session, user_id)
-            if not actor or not actor.is_admin:
+            if not actor or not (actor.is_admin or actor.is_key_user):
                 return gr.update(choices=[("Alle Gruppen", "__all__")], value="__all__")
             group_names, team_group_map = _resolve_group_names(session)
+            is_admin = bool(actor.is_admin)
             # Convert team name to ID for team_group_map lookup
             team_id = None
             if team_filter and team_filter != "__all__":
@@ -875,7 +876,7 @@ class StatisticsPage(BasePage):
                     team_id = teams[0].id
         return gr.update(
             choices=self._build_reset_group_choices(
-                group_names, team_group_map, True, team_id or team_filter
+                group_names, team_group_map, is_admin, team_id or team_filter, actor=actor
             ),
             value="__all__",
         )
@@ -894,16 +895,32 @@ class StatisticsPage(BasePage):
             self._save_reset_timestamp(str(user_id), key)
         gr.Info("Bereich zurückgesetzt. Neue Lücken werden ab jetzt erfasst.")
 
-    def _build_reset_team_choices(self, team_names, is_admin):
+    def _build_reset_team_choices(self, team_names, is_admin, actor=None):
         choices = [("Alle Teams", "__all__"), ("Ohne Team-Zuordnung", "__none__")]
+        # Keyuser: nur eigene Teams
+        if actor and actor.is_key_user and not is_admin:
+            for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
+                if tid in (actor.team_ids or []):
+                    choices.append((tname, tname))
+            return choices
         if not is_admin:
             return choices
         for tid, tname in sorted(team_names.items(), key=lambda x: x[1]):
             choices.append((tname, tname))
         return choices
 
-    def _build_reset_group_choices(self, group_names, team_group_map, is_admin, team_filter=""):
+    def _build_reset_group_choices(self, group_names, team_group_map, is_admin, team_filter="", actor=None):
         choices = [("Alle Gruppen", "__all__"), ("Ohne Gruppen-Zuordnung", "__none__")]
+        # Keyuser: nur Gruppen aus eigenen Teams
+        if actor and actor.is_key_user and not is_admin:
+            allowed = set()
+            for tid, group_ids in team_group_map.items():
+                if tid in (actor.team_ids or []):
+                    allowed.update(group_ids)
+            items = [(gid, gname) for gid, gname in group_names.items() if gid in allowed]
+            for gid, gname in sorted(items, key=lambda x: x[1]):
+                choices.append((gname, gname))
+            return choices
         if not is_admin:
             return choices
         if team_filter and team_filter != "__all__":
